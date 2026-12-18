@@ -1,0 +1,81 @@
+namespace aetherdeck {};
+
+[Error]
+enum ControlError {
+    "InvalidRequest", "Busy", "Unavailable", "Expired", "Unauthenticated",
+    "PermissionDenied", "MemoryLockFailed", "Disconnected"
+};
+
+enum Topology { "Mirror", "PrivateDisplay", "SpectatorScreen" };
+enum Authorization { "StartPrivate", "UnlockHost", "ApproveSpectator" };
+enum Link { "Lan", "WifiDirect", "Usb" };
+
+dictionary Host {
+    string name;
+    string address;
+    u16 port;
+};
+dictionary PairingChallenge {
+    u64 request_id;
+    string sas_hex;
+    u32 expires_in_ms;
+};
+dictionary PowerGuard {
+    boolean away_mode;
+    boolean clamshell_ac;
+    u8 warn_celsius;
+    u8 battery_floor_percent;
+};
+dictionary BiometricChallenge {
+    u64 request_id;
+    bytes signing_payload;
+    u32 expires_in_ms;
+};
+dictionary SpectatorInvite {
+    u64 invite_id;
+    bytes qr_payload;
+    u32 expires_in_ms;
+};
+dictionary SessionStats {
+    u64 monotonic_us;
+    u32 rtt_us;
+    u32 fps_milli;
+    u32 bitrate_bps;
+    i32 av_offset_us;
+    u8 spectators;
+    u8? cpu_celsius;
+    u8? gpu_celsius;
+    boolean encrypted;
+    boolean memory_locked;
+    Link active_link;
+};
+callback interface StatsObserver {
+    void on_stats(SessionStats snapshot);
+    void on_closed();
+};
+interface Handheld {
+    [Throws=ControlError]
+    constructor();
+    [Throws=ControlError]
+    sequence<Host> discover(u32 timeout_ms);
+    [Throws=ControlError]
+    PairingChallenge begin_pairing(bytes qr_payload, bytes keystore_public_key);
+    [Throws=ControlError]
+    void confirm_pairing(u64 request_id, string verified_sas_hex);
+    [Throws=ControlError]
+    BiometricChallenge challenge(Authorization purpose, u64 subject_id);
+    [Throws=ControlError]
+    void verify_biometric(u64 request_id, bytes signature);
+    [Throws=ControlError]
+    void set_topology(Topology topology, u64 authorization_id);
+    [Throws=ControlError]
+    void configure_power_guard(PowerGuard policy);
+    [Throws=ControlError]
+    SpectatorInvite invite_spectator(u64 authorization_id, u32 ttl_seconds);
+    [Throws=ControlError]
+    void revoke_spectator(u64 invite_id);
+    [Throws=ControlError]
+    u64 subscribe_stats(StatsObserver observer);
+    void unsubscribe_stats(u64 subscription_id);
+    void disconnect();
+};

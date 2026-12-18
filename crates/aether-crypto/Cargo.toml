@@ -1,0 +1,31 @@
+[package]
+name = "aether-crypto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+spake2plus = "=0.1.0"
+hkdf = "0.13"
+sha2 = "0.11"
+zeroize = "1.9"
+subtle = "2.6"
+getrandom = "0.4"
+snow = { version = "0.10.3", default-features = false, features = ["use-chacha20poly1305", "use-curve25519", "use-sha2", "use-getrandom"] }
+chacha20poly1305 = "0.11"
+chacha20 = { version = "0.10", features = ["rng", "zeroize"] }
+ed25519-dalek = "3"
+x25519-dalek = "3"
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
