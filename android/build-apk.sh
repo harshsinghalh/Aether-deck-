@@ -79,7 +79,13 @@ printf '%s\n' 'ZXing Core 3.5.4, copyright ZXing authors, Apache License 2.0.' \
     'AndroidX Compose Runtime 1.7.8, Collection 1.4.4, Annotation 1.9.1 and Annotation Experimental 1.4.1, Android Open Source Project, Apache License 2.0.' \
     'Kotlinx Coroutines Core and Android 1.8.1, JetBrains and contributors, Apache License 2.0.' \
     >"$stage/assets/licenses/Libraries.txt"
-"$tools/aapt2" link -I "$platform" --manifest "$src/AndroidManifest.xml" \
+# The preview APK has its own application ID so a disposable signing
+# certificate cannot conflict with an installed engineering build.
+package_args=()
+if [[ "${AETHER_PREVIEW:-0}" == 1 ]]; then
+    package_args+=(--rename-manifest-package dev.aetherdeck.preview021)
+fi
+"$tools/aapt2" link "${package_args[@]}" -I "$platform" --manifest "$src/AndroidManifest.xml" \
     -A "$stage/assets" -o "$stage/package.apk"
 reports="$stage/compose-reports"
 mkdir -p "$reports" "$build/outputs"
@@ -109,7 +115,11 @@ java -cp "$d8" com.android.tools.r8.D8 --release --map-diagnostics warning error
     # Normalize ZIP entry timestamps to keep repeated package builds comparable.
     export TZ=UTC
     touch -d @946684800 lib/arm64-v8a/*.so dex/classes*.dex
-    zip -q -0 -X package.apk lib/arm64-v8a/*.so
+    # D8 emits classes only. Preserve the Android dispatcher providers too.
+    unzip -qo "$deps/kotlinx-coroutines-android-1.8.1.jar" 'META-INF/services/*'
+    grep -Fq 'kotlinx.coroutines.android.AndroidDispatcherFactory' META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory
+    touch -d @946684800 META-INF/services/*
+    zip -q -0 -X package.apk lib/arm64-v8a/*.so META-INF/services/*
     zip -q -0 -X -j package.apk dex/classes*.dex
 )
 "$tools/zipalign" -P 16 4 "$stage/package.apk" "$stage/aligned.apk"

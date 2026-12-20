@@ -38,8 +38,19 @@ class MainActivity : Activity() {
     private var stage = 0
     private var started = false
     private var intentToScan = false
-    private val regular by lazy { Typeface.createFromAsset(assets, "fonts/Inter.ttf") }
-    private val art by lazy { assets.open("keep.jpg").use { BitmapFactory.decodeStream(it) } }
+    private val regular by lazy {
+        try { Typeface.createFromAsset(assets, "fonts/Inter.ttf") }
+        catch (_: RuntimeException) { Typeface.SANS_SERIF }
+    }
+    private val art by lazy {
+        try {
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = if (resources.displayMetrics.widthPixels <= 900) 2 else 1
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            assets.open("keep.jpg").use { BitmapFactory.decodeStream(it, null, options) }
+        } catch (_: java.io.IOException) { null }
+    }
     private fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()
     private fun panel(w: Int = -1, h: Int = -1, pos: Int = Gravity.CENTER) =
         FrameLayout.LayoutParams(w, h, pos)
@@ -47,26 +58,33 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-            window.insetsController?.apply {
-                hide(WindowInsets.Type.systemBars())
-                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-        }
+        // A window controller is not guaranteed before the decor is attached.
+        // Build the home screen first and request immersive mode on focus.
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         root = FrameLayout(this).apply {
             isSaveEnabled = false
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(0xff09161e.toInt())
         }
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
         }
         home()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !::root.isInitialized) return
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.windowInsetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            root.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        }
     }
 
     private fun label(copy: String, size: Float, weight: Int, ink: Int): TextView =
@@ -137,7 +155,7 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(content)
         }
-        root.addView(scroll,panel(minOf(resources.displayMetrics.widthPixels,dp(430)),-1,Gravity.START))
+        root.addView(scroll,panel(dp(430).coerceAtMost(resources.displayMetrics.widthPixels.takeIf { it > 0 } ?: dp(430)),-1,Gravity.START))
     }
 
     private fun home(reason: String? = null) {
@@ -163,14 +181,24 @@ class MainActivity : Activity() {
 
     private fun startScan() {
         if (!started || scanner != null || connecting) return
+        // Keep the non-sensitive start page visible on mirrored displays. Once
+        // scanning starts, protect this window through pairing and playback.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         root.removeAllViews()
         val camera = QrScanner(this,onCode = { bytes ->
             if (!started || scanner == null) bytes.fill(0)
             else {
                 scanner?.close()
                 scanner = null
-                val result = NativeLink.pair(bytes)
+                val result = try {
+                    NativeLink.pair(bytes)
+                } catch (_: LinkageError) {
+                    -5
+                } finally {
+                    bytes.fill(0)
+                }
                 if (result != 0) home(when(result) {
+                    -5 -> "Android could not load the ARM64 player. Install the full signed APK on an ARM64 device."
                     -2 -> "Android could not lock the session memory. Pairing stopped."
                     -3 -> "The previous connection is closing. Scan a fresh code."
                     else -> "This code is invalid. Use the code on your PC."
@@ -258,7 +286,7 @@ class MainActivity : Activity() {
         val touch = TouchHotPathInterceptor(this) { result ->
             root.post { if (connecting) stop("Touch input stopped ($result). Start a new stream to reconnect.") }
         }
-        val overlay = GameplayHud(this,touch)
+        val overlay = GameplayHud(this,touch,regular)
         if (!syncProfile(overlay)) return stop("Could not read the PC game profile. Review its controls and pair again.")
         hud = overlay
         plane.addView(view,panel())

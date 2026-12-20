@@ -87,17 +87,27 @@ class VideoSurfaceController(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (!attached || playing) return
-        val decoder = hardwareDecoder(codec, width, height, fps)
+        val decoder = try { hardwareDecoder(codec, width, height, fps) }
+            catch (_: RuntimeException) { null }
         if (decoder == null) {
             onError(-10)
             return
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            holder.surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            try {
+                holder.surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            } catch (_: IllegalArgumentException) {
+                // The refresh-rate hint is optional on vendor displays.
+            } catch (_: IllegalStateException) {
+                onError(-10)
+                return
+            }
         }
-        val result = NativeBridge.startPlayback(
-            holder.surface, decoder, codec, width, height, fps, unitLimit
-        )
+        val result = try {
+            NativeBridge.startPlayback(holder.surface, decoder, codec, width, height, fps, unitLimit)
+        } catch (_: LinkageError) {
+            -11
+        }
         if (result != 0) {
             onError(result)
             return

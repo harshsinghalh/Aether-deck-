@@ -14,11 +14,10 @@ import kotlinx.coroutines.Dispatchers
 /** Match this container to the exact video viewport. Controls provide touch
  * bindings, never fabricated gamepad input. Direct touch is the initial setting.
  * All calls are on the main thread. Statistics must come from a verified peer. */
-class GameplayHud(context: Context, private val touch: TouchHotPathInterceptor) :
+class GameplayHud(context: Context, private val touch: TouchHotPathInterceptor, private val font: Typeface) :
     FrameLayout(context), TouchMapper {
     private val controls = ControlMap()
     private val glass = Glass.load(context)
-    private val font = Typeface.createFromAsset(context.assets, "fonts/Inter.ttf")
     private val deck = ControlDeck(context, controls, font, glass)
     private val pill = StatusPill(context, font, glass)
     private val detents = Detents(this)
