@@ -26,3 +26,7 @@ Gate 1 passed on Linux. 20 tests, strict Clippy, RustSec and two cross-target ca
 ## Game profiles 0.2.0
 
 PC owns the current saved profile per Android package. Control 7 transfers a complete revision, Control 8 acknowledges after UI application. Local phone edits never overwrite the PC. Native Windows UI, emulator connection, APK installation, real vendor exports and real handset acceptance remain unverified. See docs/game-controls.md and docs/wire-protocol.md.
+
+## Packaged reliability 0.2.1
+
+The 0.2.0 launch crash was reproduced on an Android 15 emulator. The decor view was absent when the activity queried the window insets controller. Request immersive mode only on focus after attaching content. The test APK uses a separate package ID to prevent conflicts with the previous test certificate. The Windows quota regression and repeated isolation tests passed on a GitHub Windows runner. The installer passed repeated installation and host startup checks. Keep package tests separate from physical acceptance, which still requires the actual phone, PC and network. Use the packaged workflow and tools/qa for new builds.

@@ -44,3 +44,15 @@ The scanner reads Camera2 luma on a worker, recognizes one binary QR segment, ch
 The Kotlin distribution includes the Compose compiler plugin. The APK build runs it against the production HUD and writes its reports under android/app/build/outputs. Run `python3 tools/qa/check_compose.py android/app/build/outputs` to repeat the report check. It requires actual signatures for both planes and the layer node, each restartable, skippable and stable. The compiler can infer unstable classes elsewhere in the app. These classes are outside the parameter list.
 
 Compose Runtime applies discrete HUD structure through a custom Android View applier. The output order is touch, optional controls, optional editor, then status. Input events, decoder frames and telemetry update their own native surfaces directly. A JVM test executes the same composition tree against the desktop runtime and checks each structural change. It cannot replace measuring recompositions, allocations or frame pacing on Android.
+
+## Packaged app stress tests
+
+Use a disposable emulator and a dedicated Windows test account. The Android script sends random touch and button input and clears the emulator log buffer. The Windows script installs and launches the per-user test build. Do not run either on a personal device.
+
+From GitHub Actions, run **Packaged app stress tests** with a published version tag, the APK SHA-256 and the installer SHA-256. Check the digests against your tested local artifacts. Leaving the installer digest empty limits the run to Android. The workflow checks the files before execution. Android uses a Google APIs image with ARM translation. The Windows runner opens the UI, checks its title and responsiveness, starts fresh host processes, then closes the UI. These tests cannot establish performance on a real game, camera, or GPU.
+
+On Linux with FFmpeg, libopus and the Rust workspace prerequisites, run `bash tools/qa/soak.sh 100`. It exercises an encrypted player session with ten contacts, media queues, PC control updates, packet recovery, and a synthetic H.264 loopback on each iteration. Each cycle starts fresh processes. Track missed frame deadlines separately from integrity failures.
+
+For the side-by-side Android test build use `AETHER_PREVIEW=1 bash android/build-apk.sh`. Sign the resulting unsigned APK with your own test key. For Windows, prepare one directory with the files named in `tools/windows-package/setup.nsi` and run `makensis -DPAYLOAD=/absolute/path/to/payload -DDEST=/absolute/path/to/setup.exe tools/windows-package/setup.nsi`. The installer requires NSIS 3 and targets the current user.
+
+For a sustained session, run `cargo test --locked --release -p net-chaos sustained_loss_and_reordering -- --ignored --nocapture`. This sends 32,768 blocks with a reproducible loss and reorder pattern. The test checks recovered bytes against each original and compares the count of missing blocks with the number for which the sender delivered fewer shards than required. A passing test can still report missing blocks when loss exceeds parity.

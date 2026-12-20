@@ -6,7 +6,7 @@ For example, if **Space** jumps on your PC, bind **A** to the game's jump button
 
 ## Choose a game
 
-Use the Windows and Android programs from the same 0.2.0 bundle. Keep all the Windows files together. Start **aether-host-ui.exe**. Choose either route below.
+Use the Windows and Android programs from the same 0.2.1 bundle. Keep all the Windows files together. Start **aether-host-ui.exe**. Choose either route below.
 
 | If you have | Do this |
 |---|---|

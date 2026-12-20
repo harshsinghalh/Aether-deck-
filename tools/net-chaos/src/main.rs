@@ -33,6 +33,7 @@ struct Report {
     dropped: usize,
     restored: usize,
     lost_blocks: usize,
+    over_budget: usize,
 }
 
 async fn transfer(host: &mut Peer, player: &mut Peer, blocks: u32) -> Result<Report> {
@@ -66,6 +67,9 @@ async fn transfer(host: &mut Peer, player: &mut Peer, blocks: u32) -> Result<Rep
         }
         report.attempted += send.total();
         report.dropped += send.total() - order.len();
+        // Count blocks whose original packet count can no longer be met
+        // independently of the receiver's parsing and recovery logic.
+        report.over_budget += usize::from(order.len() < K);
         for &index in &order {
             host.send_datagram(send.wire(index).ok_or("missing shard")?)
                 .await?;
@@ -154,6 +158,23 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "long encrypted transport stress test"]
+    async fn sustained_loss_and_reordering() -> Result<()> {
+        const LONG_RUN: u32 = 32_768;
+        let (mut host, mut player) = loopback_pair().await?;
+        let report = timeout(
+            Duration::from_secs(300),
+            transfer(&mut host, &mut player, LONG_RUN),
+        )
+        .await??;
+        println!("{LONG_RUN} blocks at 5% configured loss. {report:?}");
+        assert_eq!(report.lost_blocks, report.over_budget);
+        assert!(report.restored > 0);
+        timeout(Duration::from_secs(2), rebind(&mut host, &mut player)).await??;
+        Ok(())
+    }
+
     #[tokio::test]
     async fn migration_while_bound_to_same_session() -> Result<()> {
         let (mut host, mut player) = loopback_pair().await?;

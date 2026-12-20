@@ -5,9 +5,22 @@ apk=${1:?APK file}
 cycles=${2:-40}
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 adb shell getprop ro.product.cpu.abilist
+# Let the AVD finish provisioning. Fail if our app stalls, but avoid
+# attributing the Pixel launcher's first-boot ANR to the app under test.
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell wm size 720x1280
+adb shell wm density 300
+sleep 10
 adb install "$apk"
 pkg=$(adb shell pm list packages | tr -d '\r' | sed -n 's/^package:\(dev\.aetherdeck[.a-z0-9]*\)$/\1/p')
 [[ "$pkg" == dev.aetherdeck || "$pkg" == dev.aetherdeck.preview021 ]]
+if adb shell dumpsys window | grep -F 'Application Not Responding: com.google.android.apps.nexuslauncher' >/dev/null; then
+    adb shell am force-stop com.google.android.apps.nexuslauncher
+    adb shell input keyevent HOME
+    sleep 4
+fi
 adb logcat -c
 dump() {
     adb shell uiautomator dump /sdcard/home.xml >/dev/null
@@ -23,9 +36,9 @@ report() {
 trap report ERR
 launch() {
     adb shell am start -W -n "$pkg/dev.aetherdeck.MainActivity" | grep -E 'Status: ok'
-    sleep 0.35
+    sleep 0.45
     adb shell pidof "$pkg" >/dev/null
-    for attempt in {1..12}; do
+    for attempt in {1..30}; do
         if adb shell dumpsys window | grep -F 'mCurrentFocus=' | grep -F "$pkg" >/dev/null; then return 0; fi
         sleep 0.25
     done
