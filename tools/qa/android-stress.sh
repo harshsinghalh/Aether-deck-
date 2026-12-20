@@ -7,6 +7,9 @@ cycles=${2:-40}
 adb shell getprop ro.product.cpu.abilist
 # Let the AVD finish provisioning. Fail if our app stalls, but avoid
 # attributing the Pixel launcher's first-boot ANR to the app under test.
+# Model a returning user on a disposable AVD. The one-time Android
+# full-screen navigation tutorial otherwise steals window focus.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
@@ -39,7 +42,21 @@ launch() {
     sleep 0.45
     adb shell pidof "$pkg" >/dev/null
     for attempt in {1..30}; do
-        if adb shell dumpsys window | grep -F 'mCurrentFocus=' | grep -F "$pkg" >/dev/null; then return 0; fi
+        focus=$(adb shell dumpsys window | grep -F 'mCurrentFocus=' || true)
+        if [[ "$focus" == *ImmersiveModeConfirmation* ]]; then
+            # Some images cache the setting. Only touch the named System UI tip.
+            tip=$(dump)
+            read -r tx ty < <(python3 -c 'import re,sys,xml.etree.ElementTree as E
+buttons=[n for n in E.fromstring(sys.stdin.read()).iter("node")
+         if n.get("package") in ("android","com.android.systemui")
+         and (n.get("resource-id","").endswith(":id/ok") or n.get("text","").lower() in ("ok","got it"))]
+assert len(buttons)==1
+a,b,c,d=map(int,re.findall("[0-9]+",buttons[0].get("bounds")))
+print((a+c)//2,(b+d)//2)' <<<"$tip")
+            adb shell input tap "$tx" "$ty"
+        elif [[ "$focus" == *"$pkg"* ]]; then
+            return 0
+        fi
         sleep 0.25
     done
     return 1
