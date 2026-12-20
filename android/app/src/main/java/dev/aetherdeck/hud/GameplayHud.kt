@@ -68,6 +68,22 @@ class GameplayHud(context: Context, private val touch: TouchHotPathInterceptor) 
         pill.setOnLongClickListener { openEditor(); true }
     }
 
+    /** Apply a validated PC revision on the main thread before the next gesture. */
+    fun applyProfile(bytes: ByteArray): Boolean {
+        if (!controls.accept(bytes, touch::cancelContacts)) return false
+        refreshProfile()
+        return true
+    }
+
+    private fun refreshProfile() {
+        deck.alpha = controls.opacity
+        if (width > 0 && height > 0) controls.place(width, height)
+        render()
+        deck.invalidate()
+        panel?.refreshProfile()
+        pill.visibility = VISIBLE
+    }
+
     fun setStats(rttMs: Int, fps: Int, bitrateBps: Int) {
         pill.display(rttMs, fps, bitrateBps)
     }
@@ -144,10 +160,9 @@ class GameplayHud(context: Context, private val touch: TouchHotPathInterceptor) 
         if (panel != null) return
         touch.cancelContacts()
         removeCallbacks(collapse)
-        val settings = LayoutPanel(context, font, controls, tier, deck.minimal,
-            ::setControlsVisible, ::closeEditor) { motion, simple, aiming ->
+        val settings = LayoutPanel(context, font, controls, tier,
+            ::setControlsVisible, ::closeEditor, ::refreshProfile) { motion, aiming ->
             tier = motion
-            deck.minimal = simple
             deck.alpha = controls.opacity
             deck.allowEffects = motion.frequency > 0f
             controls.place(width,height)

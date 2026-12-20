@@ -1,8 +1,14 @@
-# AetherDeck 0.1.0 · engineering build
+# AetherDeck 0.2.0 · engineering build
 
 A Windows x64 game window streams over a private LAN to an ARM64 Android phone. The current path pairs one player with one window. It uses hardware H.264 with adaptive Reed–Solomon loss recovery, process-tree Opus audio and touch input. It requires no account or public signaling service.
 
 **Use disposable test content on a private network.** The applications have been cross-built. Real Windows-to-phone operation, hardware timing, privacy and release signatures still need verification. The engineering bundle includes unsigned Windows binaries and an Android APK signed with a one-time test certificate. Keep the publisher-signed deployment separate.
+
+## Android apps and game controls
+
+[Set up BlueStacks, install games and transfer your controls](docs/game-controls.md). In the host choose **Android apps** for emulator management, or select a running window and choose the game in **Game controls**. **Import CFG** reads supported BlueStacks tap and D-pad exports. **Edit controls** lets you pick targets from the game preview. Save on the PC to sync the layout and later revisions to the paired phone.
+
+Use the matching 0.2.0 apps. This build has a fresh test certificate. If you installed 0.1.0, you will need to remove that test APK before installing this one. Removing it clears that app's local data. Keep the game itself installed in the emulator.
 
 ## First session
 
@@ -10,7 +16,7 @@ A Windows x64 game window streams over a private LAN to an ARM64 Android phone. 
 2. Extract the complete archive. Keep the Windows executables and Opus DLL together in a trusted folder. Launch **Windows/aether-host-ui.exe**. Select the game by title and process ID, then select your PC's private IPv4 address for the network shared with the phone. Use **Refresh** after restoring a window. Start at 60 fps with even dimensions matching the capture. Resizing changes the source window and requires confirmation.
 3. On a test phone, install **Android/AetherDeck-arm64-test.apk**. For an already authorized test device, use the Android SDK command below. The unsigned APK is a build input for your own signing process. The test key was discarded. Android will require removal of this build before installing a version with another signing identity. Removal clears local app data.
 4. Choose **Pair handheld** on the PC. Review the destination and capture permissions. A separate terminal shows a single-use QR code. Keep the code private. On Android, choose **Scan PC code** and grant camera access. Compare all six characters on both screens. If they differ, cancel. When they match, enter the phone's code on the PC and tap **Codes match** on the phone.
-5. Bring the selected game to the foreground within 15 seconds. Direct touch is the initial mode. Tap the upper handle to reveal status, then tap the pill again or hold it to open the editor. Choose **Controls**, pick a layout, then **Bind targets**. Select each control, drag to the corresponding game target and release. Choose **Done**. Bindings last for this session.
+5. Bring the selected game to the foreground within 15 seconds. Direct touch is the initial mode without a mapped PC profile. Tap the upper handle to reveal status, then tap the pill again or hold it to open the editor. Choose **Controls**, pick a layout, then **Bind targets**. Select each control, drag to the corresponding game target and release. Choose **Done**. Phone edits last for this session. PC profiles persist locally.
 6. Press **Ctrl+C** in the host terminal to stop. Closing just the picker can leave the host running. Leaving the phone app ends its session. Pair again with a fresh code.
 
 ```sh
@@ -48,6 +54,6 @@ bash android/build-apk.sh
 bash guest-agent/aether-touch-daemon/build.sh
 ```
 
-The optional guest path uses a shell-authorized emulator you control. Run `aether-host-daemon.exe windows` and `aether-host-daemon.exe devices ABSOLUTE_ADB_PATH` to identify it. The syntax is `aether-host-daemon.exe stream LOCAL_IP HWND PID WIDTH HEIGHT FPS ABS_ADB_PATH EMULATOR_SERIAL ABS_GUEST_DEX`. The final three arguments are a group. Omit all three for foreground Windows touch. Never send input to an unverified target.
+The optional guest path uses a shell-authorized emulator you control. Run `aether-host-daemon.exe windows` and `aether-host-daemon.exe devices ABSOLUTE_ADB_PATH` to identify it. The syntax is `aether-host-daemon.exe stream LOCAL_IP HWND PID WIDTH HEIGHT FPS ABS_ADB_PATH EMULATOR_SERIAL ABS_GUEST_DEX [--profile PACKAGE]`. The three ADB arguments are a group. Omit all three for foreground Windows touch. Never send input to an unverified target.
 
 Read the [wire specification](docs/wire-protocol.md), [threat model](docs/threat-model.md), [validation report](docs/engineering-build.md) and [timing requirements](tools/latency-harness/README.md) before expanding access. No public release license has been selected for the project. Review dependency notices and distribution rights before redistribution.

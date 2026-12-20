@@ -1,6 +1,6 @@
 use aether_capture_win::{Capabilities, Capture, Mode, Source, qpc_us};
 use aether_crypto::LockedBytes;
-use aether_host_daemon::{Result, configure, display_code};
+use aether_host_daemon::{Result, controls::ControlSync, display_code};
 use aether_input_win::{ForegroundWindow, Guest, InputError};
 use aether_proto::{
     Event, Packet, PacketType, Role, SessionState,
@@ -173,6 +173,21 @@ fn produce(
     Ok(())
 }
 pub async fn run(args: &[String]) -> Result<()> {
+    use windows::Win32::UI::HiDpi::*;
+    // SAFETY: Change only this fresh host process before querying Windows
+    // geometry or starting capture. Respect an existing per-monitor manifest.
+    unsafe {
+        if GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext())
+            != DPI_AWARENESS_PER_MONITOR_AWARE
+        {
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
+        }
+    }
+    let (args, package) = match args {
+        [base @ .., flag, p] if flag == "--profile" => (base, Some(p.as_str())),
+        _ => (args, None),
+    };
+    let mut controls = ControlSync::new(package)?;
     if !matches!(args.len(), 6 | 9) {
         return Err("Use --help for stream arguments".into());
     }
@@ -198,6 +213,9 @@ pub async fn run(args: &[String]) -> Result<()> {
     {
         return Err("invalid target or mode".into());
     }
+    if let Some(name) = package {
+        println!("PC game controls for {name}. Saved layout revisions will sync to this player.");
+    }
     let mut peer = pair(args[0].parse()?).await?;
     println!("Bring the selected game to the foreground. Press Ctrl+C here to stop.");
     if args.len() == 6 {
@@ -215,18 +233,36 @@ pub async fn run(args: &[String]) -> Result<()> {
     if owner(HWND(id as *mut _)) != pid {
         return Err("target changed".into());
     }
+    if let Some(name) = package
+        && args.len() == 9
+        && aether_emulator_bridge::foreground_package(args[6].as_ref(), &args[7])? != name
+    {
+        return Err("Selected profile does not match the foreground emulator app".into());
+    }
     let mut input = if args.len() == 9 {
+        let (guest_w, guest_h) = aether_emulator_bridge::display_size(args[6].as_ref(), &args[7])?;
+        let ratio = (guest_w as f64 * mode.height as f64) / (guest_h as f64 * mode.width as f64);
+        if !(0.98..=1.02).contains(&ratio) {
+            return Err("Capture and Android aspect ratios differ. Use the fullscreen game window without sidebars or switch to PC touch.".into());
+        }
         Guest::connect(
             args[6].as_ref(),
             &args[7],
             args[8].as_ref(),
-            mode.width,
-            mode.height,
+            guest_w,
+            guest_h,
         )?
     } else {
         ForegroundWindow::connect(id, pid)?
     };
-    let mut sender = timeout(Duration::from_secs(15), configure(&mut peer, mode)).await??;
+    if let Some(name) = package
+        && let Some(profile) = aether_emulator_bridge::profiles::load(name)?
+    {
+        timeout(Duration::from_secs(4), controls.send(&mut peer, &profile)).await??;
+    }
+    let mut sender =
+        timeout(Duration::from_secs(15), controls.configure(&mut peer, mode)).await??;
+    let mut updates = controls.changes();
     let mut state = SessionState::default();
     for event in [Event::Begin, Event::KeysConfirmed, Event::Start] {
         state.transition(event)?;
@@ -240,6 +276,13 @@ pub async fn run(args: &[String]) -> Result<()> {
         tokio::select! {
             _=&mut stop=>break,
             status=&mut worker=>return status?,
+            changed=updates.changed(),if package.is_some() && !controls.pending()=>{
+                changed?;
+                let current=updates.borrow_and_update().clone();
+                if let Some(profile)=current{
+                    timeout(Duration::from_secs(4),controls.send(&mut peer,&profile)).await??;
+                }
+            }
             Some(sample)=rx.recv()=>match sample{
                 Sample::Audio(a,t)=>sender.audio(&mut peer,t,&a).await?,
                 Sample::Video(v,t,k)=>sender.video(&mut peer,t,&v,k).await?,
@@ -256,6 +299,10 @@ pub async fn run(args: &[String]) -> Result<()> {
                         result=>result?,
                     },
                     PacketType::Control if packet.payload()==[REFRESH]=>{let _=refresh.try_send(());}
+                    PacketType::Control=>{
+                        let revision=controls.acknowledge(packet)?;
+                        println!("Handheld applied PC controls, revision {revision}.");
+                    }
                     _=>return Err("unexpected player packet".into())
                 }
             }

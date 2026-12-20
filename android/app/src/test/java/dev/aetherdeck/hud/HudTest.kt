@@ -8,6 +8,7 @@ import kotlin.random.Random
 
 /** No Android runtime is required. Run after compiling the app, with friend paths. */
 fun main() {
+    testPcProfile()
     val random = Random(203)
     val map = ControlMap()
     fun norm(v: Float, extent: Int) = (v*65535f/(extent-1)).roundToInt().coerceIn(0,65535)

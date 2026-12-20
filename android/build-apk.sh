@@ -61,7 +61,7 @@ for lib in "$stage"/lib/arm64-v8a/*.so; do
         END { if (!count || bad) exit 1 }'
     "$ndk/llvm-nm" -D --defined-only "$lib" | awk '{print $NF}' >>"$stage/symbols"
 done
-for symbol in Java_dev_aetherdeck_NativeLink_{begin,read,signal} \
+for symbol in Java_dev_aetherdeck_NativeLink_{begin,read,signal,copyProfile,profileApplied} \
               Java_dev_aetherdeck_engine_NativeBridge_{submitTouchFrame,startPlayback,playbackStatus,stopPlayback} \
               aether_poll_video_nal aether_pull_audio_pcm \
               opus_decode opus_decoder_init opus_decoder_get_size opus_packet_get_nb_samples; do
@@ -97,6 +97,8 @@ done
     "-Xfriend-paths=$stage/app.jar" ../tools/qa/PairingQrTest.kt "$app/src/test/java/dev/aetherdeck/hud" -d "$stage/tests.jar"
 java -cp "$stage/tests.jar:$stage/app.jar:$zxing:$stdlib" dev.aetherdeck.PairingQrTestKt
 java -cp "$stage/tests.jar:$stage/app.jar:$stdlib" dev.aetherdeck.hud.HudTestKt
+cargo run --quiet --locked -p aether-host-ui --example profile-check | \
+    java -cp "$stage/tests.jar:$stage/app.jar:$stdlib" dev.aetherdeck.hud.PcProfileTestKt
 
 java -cp "$stage/tests.jar:$stage/app.jar:$stdlib:$cp_host" dev.aetherdeck.hud.CompositionTestKt
 

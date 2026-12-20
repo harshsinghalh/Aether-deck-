@@ -21,6 +21,12 @@ internal class ControlMap {
     val owner = IntArray(COUNT) { -1 }
     val targetX = IntArray(COUNT) { -1 }
     val targetY = IntArray(COUNT) { -1 }
+    val visible = BooleanArray(COUNT) { true }
+    val keys = Array(COUNT) { "" }
+    val captions = names.copyOf()
+    var profile: PcProfile? = null
+        private set
+    var minimal = false
     private var width = 1f
     private var height = 1f
     private var startX = 0f
@@ -38,6 +44,66 @@ internal class ControlMap {
     var deadzone = .12f
     var size = 1f
     var opacity = 1f
+
+    /** Reject the whole update before canceling even one existing pointer. */
+    fun accept(bytes: ByteArray, cancelContacts: () -> Unit): Boolean {
+        val next = PcProfile.parse(bytes) ?: return false
+        val previous = profile
+        if (previous != null && (previous.packageName != next.packageName ||
+                previous.revision >= next.revision)) return false
+        cancelContacts()
+        profile = next
+        restorePc()
+        return true
+    }
+
+    fun restorePc() {
+        val pc = profile ?: return
+        cancel()
+        enabled = pc.layout != 0
+        minimal = pc.layout == 2
+        claw = pc.layout == 3
+        size = pc.size / 100f
+        opacity = pc.opacity / 100f
+        deadzone = pc.deadzone / 100f
+        for (i in 0 until COUNT) {
+            val slot = pc[i]
+            visible[i] = slot != null
+            targetX[i] = slot?.x ?: -1
+            targetY[i] = slot?.y ?: -1
+            val key = slot?.key.orEmpty().trim()
+            keys[i] = key
+            // Precompute narrow keycaps outside the touch and drawing paths.
+            val max = if (i >= FIRST_TRIGGER) 8 else 5
+            captions[i] = when {
+                key.isEmpty() -> names[i]
+                key.length <= max -> key
+                else -> key.take(max - 1) + "…"
+            }
+        }
+        // An empty PC layout leaves all local editor slots available, including
+        // when switching from the direct-touch preset to Controls.
+        if (visible.none { it }) visible.fill(true)
+    }
+
+    fun resetTargets() {
+        cancel()
+        targetX.fill(-1)
+        targetY.fill(-1)
+        visible.fill(true)
+        keys.fill("")
+        names.copyInto(captions)
+    }
+
+    fun phoneDefaults() {
+        resetTargets()
+        enabled = true
+        minimal = false
+        claw = false
+        size = 1f
+        opacity = 1f
+        deadzone = .12f
+    }
 
     fun place(w: Int, h: Int) {
         width = (w - 1).coerceAtLeast(1).toFloat()
@@ -64,6 +130,7 @@ internal class ControlMap {
 
     fun controlAt(px: Float, py: Float): Int {
         for (i in 0 until COUNT) {
+            if (!visible[i]) continue
             val u = px - x[i]
             val v = py - y[i]
             if (i >= FIRST_TRIGGER) {
@@ -80,6 +147,9 @@ internal class ControlMap {
     }
 
     fun bind(i: Int, px: Float, py: Float) {
+        visible[i] = true
+        keys[i] = ""
+        captions[i] = names[i]
         targetX[i] = norm(px, width)
         targetY[i] = norm(py, height)
     }

@@ -27,7 +27,7 @@ fn vertex(x: i32, y: i32, rgb: u32) -> TRIVERTEX {
         Alpha: 65535,
     }
 }
-struct Canvas {
+pub(super) struct Canvas {
     dc: HDC,
     dpi: i32,
 }
@@ -78,7 +78,7 @@ impl Canvas {
             }
         }
     }
-    fn surface(&self, b: Bounds, radius: i32, palette: [u32; 3]) {
+    pub(super) fn surface(&self, b: Bounds, radius: i32, palette: [u32; 3]) {
         let mut r = self.rect(b);
         let radius = self.at(radius);
         self.tone(r, radius, palette[0], RULE);
@@ -88,7 +88,7 @@ impl Canvas {
         r.bottom -= 1;
         self.tone(r, (radius - 1).max(0), palette[1], palette[2]);
     }
-    fn dot(&self, x: i32, y: i32, diameter: i32, c: u32) {
+    pub(super) fn dot(&self, x: i32, y: i32, diameter: i32, c: u32) {
         self.tone(
             self.rect((x, y, diameter, diameter)),
             self.at(diameter),
@@ -96,7 +96,7 @@ impl Canvas {
             c,
         )
     }
-    fn text(&self, b: Bounds, value: &str, style: (i32, u32, u32), center: bool) {
+    pub(super) fn text(&self, b: Bounds, value: &str, style: (i32, u32, u32), center: bool) {
         let mut rect = self.rect(b);
         let (size, weight, ink) = style;
         let label = wide(value);
@@ -131,7 +131,7 @@ impl Canvas {
             DeleteObject(font);
         }
     }
-    fn line(&self, points: &[(i32, i32)], stroke: i32, ink: u32) {
+    pub(super) fn line(&self, points: &[(i32, i32)], stroke: i32, ink: u32) {
         // SAFETY: The temporary pen is deselected before deletion.
         unsafe {
             let pen = CreatePen(PS_SOLID, self.at(stroke).max(1), color(ink));
@@ -148,7 +148,7 @@ impl Canvas {
         }
     }
 }
-fn buffered(dest: HDC, dpi: i32, w: i32, h: i32, bg: u32, paint: impl FnOnce(&Canvas)) {
+pub(super) fn buffered(dest: HDC, dpi: i32, w: i32, h: i32, bg: u32, paint: impl FnOnce(&Canvas)) {
     let (width, height) = (px(dpi, w), px(dpi, h));
     // SAFETY: The memory DC and bitmap match the destination, remain selected only
     // for this draw, and are released once after the final blit.
@@ -271,6 +271,23 @@ pub(super) fn background(dc: HDC, v: &View) {
             (13, FW_NORMAL, MUTED),
             false,
         );
+        g.surface((30, 485, 744, 96), 18, [0x425057, 0x192327, 0x10171a]);
+        g.text(
+            (45, 490, 230, 30),
+            "Game controls",
+            (16, FW_SEMIBOLD, INK),
+            false,
+        );
+        let summary = if v.package.is_none() {
+            "Choose a game before importing controls"
+        } else if v.terminal.is_some() {
+            "Live updates  ·  PC to handheld"
+        } else if v.app.is_none() {
+            "PC to handheld  ·  Manual selection"
+        } else {
+            "PC to handheld  ·  Emulator selected"
+        };
+        g.text((283, 490, 477, 30), summary, (13, FW_NORMAL, MINT), false);
         let title = if v.terminal.is_some() {
             "Follow the pairing terminal".to_string()
         } else if let Some(t) = v.target() {
@@ -278,8 +295,8 @@ pub(super) fn background(dc: HDC, v: &View) {
         } else {
             "Local pairing".into()
         };
-        g.text((30, 499, 496, 30), &title, (17, FW_SEMIBOLD, INK), false);
-        g.text((30, 529, 500, 29), v.hint(), (14, FW_NORMAL, SOFT), false);
+        g.text((30, 601, 496, 30), &title, (17, FW_SEMIBOLD, INK), false);
+        g.text((30, 631, 500, 29), v.hint(), (14, FW_NORMAL, SOFT), false);
     })
 }
 
@@ -291,7 +308,7 @@ pub(super) fn button(item: &DRAWITEMSTRUCT, v: &View) {
     let enabled = v.enabled(id);
     let focus = item.itemState & ODS_FOCUS != 0;
     let down = item.itemState & ODS_SELECTED != 0;
-    let outer = matches!(id, REFRESH | PAIR);
+    let outer = matches!(id, REFRESH | PAIR | APPS);
     buffered(
         item.hDC,
         v.dpi,
@@ -312,7 +329,7 @@ pub(super) fn button(item: &DRAWITEMSTRUCT, v: &View) {
             if enabled && selected {
                 style = SELECTED
             }
-            if enabled && matches!(id, NETWORK | SIZE) {
+            if enabled && matches!(id, NETWORK | SIZE | PROFILE_MENU) {
                 style = FIELD
             }
             if (FIRST..=LAST).contains(&id) {
@@ -375,7 +392,7 @@ pub(super) fn button(item: &DRAWITEMSTRUCT, v: &View) {
             g.surface((0, 0, w, h), if outer { h / 2 } else { 11 }, style);
             let shift = if down { 1 } else { 0 };
             match id {
-                NETWORK | SIZE => {
+                NETWORK | SIZE | PROFILE_MENU => {
                     g.text((14, shift, w - 54, h), &label, (16, FW_MEDIUM, ink), false);
                     g.line(&[(w - 29, 22), (w - 24, 27), (w - 19, 22)], 2, SOFT);
                 }

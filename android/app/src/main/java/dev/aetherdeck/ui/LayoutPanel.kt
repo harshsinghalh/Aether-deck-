@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -20,14 +21,14 @@ import dev.aetherdeck.motion.MotionTier
  * pointer is a local positioning cursor and is never transmitted to the host. */
 internal class LayoutPanel(
     context: Context, private val font: Typeface, private val model: ControlMap,
-    initialMotion: MotionTier, initialMinimal: Boolean,
+    initialMotion: MotionTier,
     private val visible: (Boolean) -> Unit, private val close: () -> Boolean,
-    private val update: (MotionTier, Boolean, Boolean) -> Unit
+    private val refresh: () -> Unit,
+    private val update: (MotionTier, Boolean) -> Unit
 ) : FrameLayout(context) {
     private val unit = model.unit
     private var selected = -1
     private var motion = initialMotion
-    private var minimal = initialMinimal
     private val outer = ScrollView(context)
     private val body = LinearLayout(context)
     private val tip = label("",12)
@@ -60,7 +61,10 @@ internal class LayoutPanel(
         return bar
     }
     private fun button(bar: LinearLayout, title: String, on: Boolean = false, action: () -> Unit) {
-        val view = label(title)
+        val view = label(title, if ('\n' in title) 10 else 11)
+        view.maxLines = if ('\n' in title) 2 else 1
+        view.ellipsize = TextUtils.TruncateAt.END
+        view.includeFontPadding = false
         view.background = shape(if (on) 0xfff4f4f4.toInt() else 0xff192023.toInt(),0xff30383b.toInt(),10)
         if (on) view.setTextColor(0xff111111.toInt())
         view.isSelected = on
@@ -84,7 +88,7 @@ internal class LayoutPanel(
                 if (!fromUser) return
                 choose(progress)
                 value.text = "$name  $progress%"
-                update(motion,minimal,false)
+                update(motion,false)
             }
             override fun onStartTrackingTouch(bar: SeekBar) { value.isSelected = true }
             override fun onStopTrackingTouch(bar: SeekBar) { value.isSelected = false }
@@ -115,16 +119,35 @@ internal class LayoutPanel(
         build()
     }
 
+    /** A host update also cancels any local drag that was still aiming. */
+    fun refreshProfile() {
+        removeCallbacks(refreshBindings)
+        selected = -1
+        active = false
+        tip.visibility = GONE
+        outer.visibility = VISIBLE
+        outer.scrollTo(0, 0)
+        build()
+        invalidate()
+    }
+
     private fun build() {
         body.removeAllViews()
+        model.profile?.let { profile ->
+            body.addView(label("PC  ·  r${profile.revision}    ${profile.packageName}", 11).apply {
+                setTextColor(0xff5cc39d.toInt())
+                setSingleLine()
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+            }, -1, px(23))
+        }
         val modes = row()
         button(modes,"Direct touch",!model.enabled) { visible(false); build() }
         button(modes,"Controls",model.enabled) { visible(true); build() }
         button(modes,"Done") { close() }
         if (model.enabled) {
             val layouts = row()
-            button(layouts,"Battle Mode",!minimal && !model.claw) { layout(false,false) }
-            button(layouts,"Minimal",minimal) { layout(true,false) }
+            button(layouts,"Battle Mode",!model.minimal && !model.claw) { layout(false,false) }
+            button(layouts,"Minimal",model.minimal) { layout(true,false) }
             button(layouts,"Claw Pro",model.claw) { layout(false,true) }
             range("Size",(model.size*100f+.5f).toInt(),75,120) { model.size = it*.01f }
             range("Opacity",(model.opacity*100f+.5f).toInt(),35,100) { model.opacity = it*.01f }
@@ -132,24 +155,40 @@ internal class LayoutPanel(
             val bindings = row()
             button(bindings,"Bind targets") { bind() }
             button(bindings,"Reset targets") {
-                model.targetX.fill(-1)
-                model.targetY.fill(-1)
+                model.resetTargets()
+                update(motion, false)
                 bind()
             }
+        }
+        if (model.profile != null) {
+            val presets = row()
+            button(presets, "Phone layout") { model.phoneDefaults(); refresh() }
+            button(presets, "Restore PC layout") { model.restorePc(); refresh() }
         }
         val motionRow = row()
         button(motionRow,"Motion    ${motion.label}") {
             motion = MotionTier.entries[(motion.ordinal+1)%MotionTier.entries.size]
-            update(motion,minimal,false)
+            update(motion,false)
             build()
         }
     }
 
     private fun layout(light: Boolean, claw: Boolean) {
-        minimal = light
+        model.minimal = light
         model.claw = claw
-        update(motion,minimal,false)
+        update(motion,false)
         build()
+    }
+
+    private fun targetLabel(index: Int): String {
+        val control = ControlMap.names[index]
+        val key = model.keys[index]
+        val title = if (key.isBlank()) control else "$control · $key"
+        val x = model.targetX[index]
+        val y = model.targetY[index]
+        if (x < 0 || y < 0) return title
+        fun percent(n: Int) = (n * 100 + 32767) / 65535
+        return "$title\n${percent(x)}%   ${percent(y)}%"
     }
 
     private fun bind() {
@@ -159,12 +198,12 @@ internal class LayoutPanel(
             val bar = row()
             for (col in 0..2) {
                 val i = group*3+col
-                button(bar,ControlMap.names[i],model.targetX[i] >= 0) {
+                button(bar,targetLabel(i),model.targetX[i] >= 0) {
                     selected = i
                     tip.text = "Release at the target for ${ControlMap.names[i]}"
                     tip.visibility = VISIBLE
                     outer.visibility = INVISIBLE
-                    update(motion,minimal,true)
+                    update(motion,true)
                 }
             }
         }
@@ -191,7 +230,7 @@ internal class LayoutPanel(
                 selected = -1
                 outer.visibility = VISIBLE
                 tip.visibility = GONE
-                update(motion,minimal,false)
+                update(motion,false)
                 // Rebuild outside the pointer callback.
                 post(refreshBindings)
             }

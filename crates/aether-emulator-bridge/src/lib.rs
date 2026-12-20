@@ -1,6 +1,13 @@
 #![forbid(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-//! Read-only emulator inventory. No probing of arbitrary TCP ports.
+//! Explicitly selected local emulators. No probing of arbitrary TCP ports.
+mod adb;
+mod apps;
+pub mod profiles;
+pub use apps::{
+    bluestacks, connect_local, display_size, foreground_package, install_apk, launch_package,
+    packages, play_store,
+};
 use std::{
     io,
     net::SocketAddrV4,
@@ -51,7 +58,7 @@ pub fn inventory(lines: &str) -> Vec<Device> {
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let serial = fields.next()?;
-            if fields.next()? != "device" {
+            if fields.next()? != "device" || fields.any(|s| s.starts_with("usb:")) {
                 return None;
             }
             let endpoint = if let Some(port) = serial.strip_prefix("emulator-") {
@@ -101,16 +108,11 @@ fn executable(path: &Path) -> io::Result<()> {
 }
 pub fn adb_devices(adb: &Path) -> io::Result<Vec<Device>> {
     executable(adb)?;
-    let output = Command::new(adb)
-        .env_remove("ADB_SERVER_SOCKET")
-        .env_remove("ANDROID_ADB_SERVER_ADDRESS")
-        .args(["-H", "127.0.0.1", "-P", "5037", "devices", "-l"])
-        .stdin(Stdio::null())
-        .output()?;
-    if !output.status.success() {
+    let output = adb::run(adb::command(adb).args(["devices", "-l"]), adb::SHORT)?;
+    if !output.ok {
         return Err(io::Error::other("local ADB inventory failed"));
     }
-    Ok(inventory(&String::from_utf8_lossy(&output.stdout)))
+    Ok(inventory(&output.stdout))
 }
 
 /// Launch only an explicit user selection. No shell, desktop capture or privilege elevation.

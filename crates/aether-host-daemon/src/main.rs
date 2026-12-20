@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
         #[cfg(windows)]
         Some("stream") => stream::run(&args[1..]).await?,
         Some("--help") | None => println!(
-            "AetherDeck local host\n  devices ABSOLUTE_ADB_PATH\n  discover LOCAL_IP\nWindows only\n  windows\n  stream LOCAL_IP HWND PID WIDTH HEIGHT FPS [ADB_PATH EMULATOR_SERIAL GUEST_DEX]"
+            "AetherDeck local host\n  devices ABSOLUTE_ADB_PATH\n  discover LOCAL_IP\nWindows only\n  windows\n  stream LOCAL_IP HWND PID WIDTH HEIGHT FPS [ADB_PATH EMULATOR_SERIAL GUEST_DEX] [--profile PACKAGE]"
         ),
         _ => return Err("Invalid arguments or unsupported platform. Use --help.".into()),
     }

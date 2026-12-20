@@ -9,6 +9,14 @@ internal object NativeLink {
     @JvmStatic private external fun begin(qr: ByteBuffer): Int
     @JvmStatic external fun read(field: Int): Long
     @JvmStatic external fun signal(action: Int)
+    @JvmStatic private external fun copyProfile(destination: ByteBuffer): Int
+    @JvmStatic external fun profileApplied(revision: Long)
+    fun profile(): ByteArray? {
+        val buffer = ByteBuffer.allocateDirect(292)
+        val n = copyProfile(buffer)
+        if (n !in 1..buffer.capacity()) return null
+        return ByteArray(n).also { buffer.get(it) }
+    }
     fun pair(bytes: ByteArray): Int {
         val direct = ByteBuffer.allocateDirect(bytes.size)
         return try {

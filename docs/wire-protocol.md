@@ -49,7 +49,7 @@ For local t0 and t3 and remote t1 and t2, RTT = (t3 − t0) − (t2 − t1). Rem
 
 ## Direct LAN player profile
 
-After key confirmation the host sends reliable Control serial 1. Its eight-byte payload is 0x03, a codec byte, then width, height and frame rate as three little-endian u16 values. Accept even dimensions in 2–8192 and rates 60, 90, 120 or 144. The parser reserves codec IDs 1–3. The live host sends AVC (1) at a target of 18 Mbit/s. After playback setup the player selects the video transport by sending one reliable Control byte. Use 0x04 for direct video or 0x06 for Reed–Solomon protection. The bundled Android client selects 0x06. The host rejects unknown choices before starting capture. A player can request a new keyframe with 0x05.
+After key confirmation the host sends the video mode on reliable Control serial 1, or serial 2 when a game profile precedes it. Its eight-byte payload is 0x03, a codec byte, then width, height and frame rate as three little-endian u16 values. Accept even dimensions in 2–8192 and rates 60, 90, 120 or 144. The parser reserves codec IDs 1–3. The live host sends AVC (1) at a target of 18 Mbit/s. After playback setup the player selects the video transport by sending one reliable Control byte. Use 0x04 for direct video or 0x06 for Reed–Solomon protection. The bundled Android client selects 0x06. The host rejects unknown choices before starting capture. A player can request a new keyframe with 0x05.
 
 Each original VideoSlice begins its payload with a zero-based little-endian u16 index and a little-endian u16 fragment count. The direct profile uses a 1,000-byte fragment size. The protected profile uses 998 bytes to leave room for an original packet length and header in a 1,024-byte shard. Only the last fragment may be shorter, and it must be nonempty. Fragments share the access unit timestamp, count and KEY_FRAME bit. Only the last index carries END_OF_FRAME. Cap each assembled access unit at 524,288 bytes. Allow reordering within the current unit and drop unfinished older units when newer timestamps arrive. Never feed a partial access unit to the decoder. AudioOpus datagrams carry one 5 ms compressed packet at 48 kHz stereo. Video and audio have independent application serials.
 
@@ -58,3 +58,21 @@ Down, up and cancel transitions use the reliable path. Coalescible moves can use
 ## Protected video
 
 Use the [v1 FEC envelope](../crates/aether-transport/README.md) only after explicit selection. A group contains up to 24 consecutive originals from one access unit and up to eight recovery packets. Every group except the last carries 24 originals. Each outer datagram is separately authenticated. Use a fresh outer sequence for every shard, with independent inner packet serials. All timestamps in a group must agree. The receiver accepts reordered shards for the latest timestamp and releases each reconstructed group as soon as possible. Hold at most 22 groups for a 512 KiB unit. Arrival of a newer timestamp expires incomplete older work. Ignore duplicates of released groups. Reject invalid sizes and mismatched inner timestamps before publication.
+
+## PC-authored game controls
+
+The host may send one reliable Control payload with opcode 0x07 immediately before video configuration and further revisions during playback. With no saved profile the original startup sequence is unchanged. Both endpoints must support profile sync when a profile is selected. Neither application needs a new packet header type.
+
+| Payload offset | Meaning |
+|---|---|
+| 0–1 | Opcode 7, schema version 1 |
+| 2–5 | Positive u32 little-endian profile revision scoped to this package |
+| 6 | Layout 0 direct, 1 battle, 2 minimal, 3 claw |
+| 7–9 | Integer percentages for size 75–120, opacity 35–100 and deadzone 0–50 |
+| 10 | Package byte count N, 3–128 |
+| 11 through 10+N | ASCII package ID with at least two dot-separated segments. Each segment starts with a letter and continues with letters, digits or underscores. |
+| 11+N onward | Nine 17-byte control slots ordered Stick, Y, B, A, X, L2, L1, R1, R2 |
+
+Each enabled slot starts with 1, then normalized X and Y as little-endian u16 values and up to 12 printable ASCII key-label bytes padded on the right with zeros. An unused slot consists of 17 zero bytes. No strings are interpreted as commands. The packet must have exactly 164+N payload bytes. The host binds the session to one package. The phone rejects invalid snapshots, non-increasing revisions and package changes. Users must pair again to switch games.
+
+The UI cancels active contacts before swapping targets. The phone sends reliable Control 0x08 followed by the applied little-endian u32 revision. Wait for the exact pending receipt before sending another revision. Coalesce intermediate saves and retain the newest snapshot. The player's decoder-ready record precedes the first profile receipt. The host reads only the selected package's complete snapshot on a blocking worker. The spectator path cannot forward Control.

@@ -2,6 +2,8 @@
 //! Requires FFmpeg with libx264 and the system libopus runtime.
 use super::*;
 use crate::{aether_poll_video_nal, aether_pull_audio_pcm, session};
+use aether_host_daemon::controls::ControlSync;
+use aether_proto::profile::{Binding, MAX_BYTES, Profile};
 use aether_transport::Host;
 use aether_transport::fec::VideoEncoder;
 use std::{
@@ -111,6 +113,19 @@ fn pictures() -> Result<(LockedBytes, [usize; 4])> {
     Ok((out, offsets))
 }
 
+fn confirm_layout(expected: &Profile) -> Result<()> {
+    let mut buf = [0; MAX_BYTES];
+    assert_eq!(field(6), i64::from(expected.revision));
+    assert!(profile::copy(&mut [0; 3]).is_err());
+    let len = profile::copy(&mut buf)?;
+    assert_eq!(&Profile::decode(&buf[..len])?, expected);
+    profile::Java_dev_aetherdeck_NativeLink_profileApplied(
+        null_mut(),
+        null_mut(),
+        i64::from(expected.revision),
+    );
+    Ok(())
+}
 async fn approve(listener: Host) -> Result<Peer> {
     let pending = listener.accept().await?;
     stage(2).await;
@@ -122,20 +137,47 @@ async fn approve(listener: Host) -> Result<Peer> {
     }
     signal(1);
     let mut host = pending.confirm(sas).await?;
-    let mut packet = [0; HEADER_LEN + 8];
-    PacketHeader::new(PacketType::Control, RELIABLE, 1, 0, 8)?
-        .write(&mut packet)?
-        .copy_from_slice(&VIDEO.bytes());
-    host.send_reliable(&packet).await?;
-    stage(4).await;
-    assert_eq!(field(2).to_le_bytes(), VIDEO.bytes());
-    assert_eq!(field(1), 0);
-    signal(2);
-    let msg = host.recv_reliable().await?;
-    let ready = Packet::parse(&msg)?;
-    assert_eq!(ready.kind(), PacketType::Control);
-    assert_eq!(ready.payload(), &[READY_FEC]);
+    let mut p = Profile::new("com.dts.freefireth");
+    p.bindings[3] = Some(Binding {
+        x: 53490,
+        y: 48000,
+        key: "Space".into(),
+    });
+    let mut controls = ControlSync::new(Some(&p.package))?;
+    controls.send(&mut host, &p).await?;
+    assert!(controls.pending());
+    let receive_initial = async {
+        stage(4).await;
+        assert_eq!(field(2).to_le_bytes(), VIDEO.bytes());
+        assert_eq!(field(1), 0);
+        confirm_layout(&p)?;
+        signal(2);
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+    };
+    let _ = tokio::try_join!(controls.configure(&mut host, VIDEO), receive_initial)?;
     assert_eq!(field(0), 5);
+    let ack = host.recv_reliable().await?;
+    assert_eq!(controls.acknowledge(Packet::parse(&ack)?)?, 1);
+    assert!(controls.acknowledge(Packet::parse(&ack)?).is_err());
+    assert!(controls.send(&mut host, &p).await.is_err());
+    p.revision = 2;
+    p.layout = 3;
+    p.bindings[3] = Some(Binding {
+        x: 2500,
+        y: 62500,
+        key: "C".into(),
+    });
+    controls.send(&mut host, &p).await?;
+    while field(6) != 2 {
+        sleep(Duration::from_millis(1)).await;
+    }
+    confirm_layout(&p)?;
+    let ack = host.recv_reliable().await?;
+    assert_eq!(controls.acknowledge(Packet::parse(&ack)?)?, 2);
+    assert!(!controls.pending());
+    p.package = "com.other.game".into();
+    p.revision = 3;
+    assert!(controls.send(&mut host, &p).await.is_err());
     Ok(host)
 }
 
@@ -267,6 +309,8 @@ fn paired_android_player_media_and_ten_contacts() -> Result<()> {
         })
         .await??;
         host.close();
+        assert_eq!(field(6), 0);
+        assert_eq!(profile::copy(&mut [0; MAX_BYTES])?, 0);
         let mut out = [1i16; 8];
         // SAFETY: Four live stereo frames, cleared on offline return.
         assert_eq!(unsafe { aether_pull_audio_pcm(out.as_mut_ptr(), 4) }, -2);

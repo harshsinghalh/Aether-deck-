@@ -29,7 +29,73 @@ use windows_sys::{
     },
     core::w,
 };
+mod editor;
+mod games;
+mod library;
 mod paint;
+
+fn pick(owner: HWND, kind: &str) -> io::Result<Option<std::path::PathBuf>> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let (title, filter) = match kind {
+        "adb" => (
+            "Choose a trusted Android SDK or BlueStacks ADB executable",
+            "ADB (adb.exe, HD-Adb.exe)\0adb.exe;HD-Adb.exe\0",
+        ),
+        "apk" => (
+            "Choose an APK for this emulator",
+            "Android package (*.apk)\0*.apk\0",
+        ),
+        "cfg" => (
+            "Import a BlueStacks control scheme",
+            "BlueStacks controls (*.cfg, *.json)\0*.cfg;*.json\0",
+        ),
+        _ => return Err(err("Unknown file type.")),
+    };
+    let mut path = vec![0u16; 32768];
+    let filter = wide(filter);
+    let title = wide(title);
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: filter.as_ptr(),
+        lpstrTitle: title.as_ptr(),
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST,
+        ..Default::default()
+    };
+    // SAFETY: The dialog is synchronous and all referenced UTF-16 buffers
+    // are live until it returns. nMaxFile is measured in UTF-16 units.
+    unsafe {
+        if GetOpenFileNameW(&mut dialog) == 0 {
+            return if CommDlgExtendedError() == 0 {
+                Ok(None)
+            } else {
+                Err(err("Unable to open the local file dialog."))
+            };
+        }
+    }
+    let len = path
+        .iter()
+        .position(|v| *v == 0)
+        .ok_or_else(|| err("Invalid filename."))?;
+    let file = std::path::PathBuf::from(std::ffi::OsString::from_wide(&path[..len]));
+    if !file.is_absolute()
+        || !file.is_file()
+        || file.as_os_str().as_encoded_bytes().starts_with(b"\\\\")
+    {
+        return Err(err("Select a file on a local drive."));
+    }
+    if kind == "adb"
+        && !file.file_name().is_some_and(|v| {
+            v.eq_ignore_ascii_case("adb.exe") || v.eq_ignore_ascii_case("HD-Adb.exe")
+        })
+    {
+        return Err(err("Choose adb.exe or HD-Adb.exe."));
+    }
+    Ok(Some(file))
+}
 
 const REFRESH: u32 = 20;
 const FIRST: u32 = 30;
@@ -41,10 +107,15 @@ const SIZE: u32 = 51;
 const RATE: u32 = 60;
 const MAX_RATE: u32 = 63;
 const PAIR: u32 = 70;
+const APPS: u32 = 71;
+const PROFILE_MENU: u32 = 72;
+const EDIT: u32 = 73;
+const IMPORT: u32 = 74;
+const INPUT: u32 = 75;
 const WIDTH: i32 = 804;
-const HEIGHT: i32 = 582;
+const HEIGHT: i32 = 684;
 const PAGE: usize = 4;
-const CONTROLS: [(u32, i32, i32, i32, i32); 14] = [
+const CONTROLS: [(u32, i32, i32, i32, i32); 19] = [
     (REFRESH, 675, 84, 99, 35),
     (FIRST, 43, 148, 397, 60),
     (31, 43, 215, 397, 60),
@@ -58,7 +129,12 @@ const CONTROLS: [(u32, i32, i32, i32, i32); 14] = [
     (61, 558, 375, 61, 43),
     (62, 625, 375, 61, 43),
     (MAX_RATE, 692, 375, 61, 43),
-    (PAIR, 548, 503, 226, 55),
+    (APPS, 438, 20, 163, 38),
+    (PROFILE_MENU, 43, 524, 292, 42),
+    (EDIT, 347, 524, 133, 42),
+    (IMPORT, 492, 524, 128, 42),
+    (INPUT, 632, 524, 129, 42),
+    (PAIR, 548, 605, 226, 55),
 ];
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain([0]).collect()
@@ -318,6 +394,9 @@ struct View {
     hz: u32,
     terminal: Option<Rc<Terminal>>,
     status: String,
+    package: Option<String>,
+    app: Option<library::Selection>,
+    guest: bool,
 }
 impl Default for View {
     fn default() -> Self {
@@ -332,6 +411,9 @@ impl Default for View {
             hz: 60,
             terminal: None,
             status: String::new(),
+            package: None,
+            app: None,
+            guest: false,
         }
     }
 }
@@ -382,7 +464,11 @@ impl View {
     }
     fn hint(&self) -> &str {
         if self.terminal.is_some() {
-            "Use Ctrl+C in the terminal to stop."
+            if self.status.starts_with("Saved revision") {
+                &self.status
+            } else {
+                "Use Ctrl+C in the terminal to stop."
+            }
         } else if self.ip().is_none() {
             "Connect to a private IPv4 network, then refresh."
         } else if self.selected.is_none() {
@@ -399,6 +485,19 @@ impl View {
     }
     fn caption(&self, id: u32) -> String {
         match id {
+            APPS => "Android apps".into(),
+            PROFILE_MENU => self
+                .package
+                .clone()
+                .unwrap_or_else(|| "Phone controls only".into()),
+            EDIT => "Edit controls".into(),
+            IMPORT => "Import CFG".into(),
+            INPUT => if self.guest {
+                "Guest touch"
+            } else {
+                "PC touch"
+            }
+            .into(),
             REFRESH => "Refresh".into(),
             FIRST..=LAST => self
                 .sources
@@ -420,16 +519,20 @@ impl View {
         }
     }
     fn enabled(&self, id: u32) -> bool {
-        self.terminal.is_none()
-            && match id {
-                PAIR => self.eligible(),
-                PREV => self.page > 0,
-                NEXT => self.page + 1 < self.page_count(),
-                NETWORK => self.ip().is_some(),
-                SIZE => self.target().is_some(),
-                FIRST..=LAST => self.source_index(id) < self.sources.len(),
-                _ => true,
-            }
+        if self.terminal.is_some() {
+            return matches!(id, EDIT | IMPORT) && self.package.is_some();
+        }
+        match id {
+            INPUT => self.app.is_some(),
+            IMPORT => self.package.is_some(),
+            PAIR => self.eligible(),
+            PREV => self.page > 0,
+            NEXT => self.page + 1 < self.page_count(),
+            NETWORK => self.ip().is_some(),
+            SIZE => self.target().is_some(),
+            FIRST..=LAST => self.source_index(id) < self.sources.len(),
+            _ => true,
+        }
     }
 }
 thread_local! { static UI:RefCell<View>=RefCell::new(View::default());}
@@ -510,6 +613,7 @@ fn click(hwnd: HWND, id: u32, state: &mut View) -> io::Result<()> {
         return Ok(());
     }
     match id {
+        APPS..=INPUT => games::action(hwnd, id, state)?,
         REFRESH => state.refresh()?,
         FIRST..=LAST => state.choose(state.source_index(id)),
         PREV => state.page -= 1,
@@ -576,9 +680,10 @@ fn click(hwnd: HWND, id: u32, state: &mut View) -> io::Result<()> {
                     "The window dimensions changed. Refresh and check its new size.",
                 ));
             }
-            let args = command(ip, t.id, t.pid, size, state.hz)?;
+            let mut args = command(ip, t.id, t.pid, size, state.hz)?;
+            let controls = games::prepare(state, &mut args)?;
             let prompt = format!(
-                "Open pairing for “{}”?\n\n{}  ·  PID {}  ·  {} × {}  ·  {} Hz\nHost address  {}\n\nThe phone will receive video and process audio and can send touch input. Compare both codes in the new terminal. After approval, bring the game to the foreground within 15 seconds.\n\nPress Ctrl+C in the terminal to stop.",
+                "Open pairing for “{}”?\n\n{}  ·  PID {}  ·  {} × {}  ·  {} Hz\nHost address  {}\n\n{controls}\n\nThe phone will receive video and process audio and can send touch input. Compare both codes in the new terminal. After approval, bring the game to the foreground within 15 seconds.\n\nPress Ctrl+C in the terminal to stop.",
                 t.title, t.kind, t.pid, size.0, size.1, state.hz, ip
             );
             if !ask(hwnd, &prompt) {
@@ -595,6 +700,7 @@ fn click(hwnd: HWND, id: u32, state: &mut View) -> io::Result<()> {
                 ));
             }
             state.terminal = Some(Rc::new(Terminal::start(&args)?));
+            state.status.clear();
             // SAFETY: This timer belongs to our top-level window and has no raw callback.
             unsafe {
                 SetTimer(hwnd, 1, 500, None);
@@ -641,6 +747,10 @@ unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     if state.terminal.is_none() {
                         let _ = state.refresh();
                     }
+                }
+                // A nested dialog may have dispatched the terminal exit timer.
+                if matches!(id, EDIT | IMPORT) && state.terminal.is_some() {
+                    state.terminal = read().terminal;
                 }
                 update(hwnd, state);
                 0

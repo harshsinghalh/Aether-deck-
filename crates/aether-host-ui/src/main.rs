@@ -7,6 +7,8 @@ use std::{
     io,
     net::{IpAddr, Ipv4Addr},
 };
+#[cfg(any(windows, test))]
+mod importer;
 const RATES: [u32; 4] = [60, 90, 120, 144];
 
 fn valid_mode(width: u32, height: u32, hz: u32) -> bool {
@@ -46,6 +48,9 @@ fn command(ip: Ipv4Addr, hwnd: isize, pid: u32, size: (u32, u32), hz: u32) -> io
     ))
 }
 
+#[cfg(all(test, not(windows)))]
+#[path = "native/editor/geometry.rs"]
+mod editor_geometry;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]

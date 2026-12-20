@@ -21,4 +21,4 @@ zeroize="1.9"
 aether-capture-win={path="../aether-capture-win"}
 aether-audio-win={path="../aether-audio-win"}
 aether-input-win={path="../aether-input-win"}
-windows = {version="0.62.2", features=["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_System_Console"]}
+windows = {version="0.62.2", features=["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_UI_HiDpi","Win32_System_Console"]}

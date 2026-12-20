@@ -1,5 +1,6 @@
 //! Process-local player lifecycle. One owner thread runs QUIC and feeds the NDK queues.
 //! No Java handles cross the thread boundary.
+mod profile;
 use crate::{AetherVideoMeta, Error, MAX_TOUCH_PACKET, OpusDecoder, Session};
 use aether_crypto::{
     LockedBytes,
@@ -127,6 +128,7 @@ pub extern "system" fn Java_dev_aetherdeck_NativeLink_read(
         3 => &RTT,
         4 => &FPS,
         5 => &BPS,
+        6 => &profile::REVISION,
         _ => return -1,
     }
     .load(SeqCst)
@@ -177,7 +179,13 @@ async fn player(qr: LockedBytes) -> Result<()> {
     STAGE.store(3, SeqCst);
     let mut peer = timeout(Duration::from_secs(75), pending.confirm(&sas)).await??;
     SAS.store(0, SeqCst);
-    let config = timeout(Duration::from_secs(15), peer.recv_reliable()).await??;
+    let _profiles = profile::Lifetime;
+    let mut config = timeout(Duration::from_secs(15), peer.recv_reliable()).await??;
+    let first = Packet::parse(&config)?;
+    if first.payload().first() == Some(&aether_proto::profile::PROFILE) {
+        profile::receive(first)?;
+        config = timeout(Duration::from_secs(5), peer.recv_reliable()).await??;
+    }
     let mode = VideoMode::parse(Packet::parse(&config)?)?;
     let session = Session::open(LIMIT)?;
     MODE.store(i64::from_le_bytes(mode.bytes()), SeqCst);
@@ -206,10 +214,21 @@ async fn stream(peer: &mut Peer, session: &Session, mode: VideoMode) -> Result<(
     let mut request = 1u32;
     let mut last_pts = None;
     let mut complete = true;
+    let mut acknowledged = 0;
     control(peer, READY_FEC, request).await?;
     loop {
         tokio::select! {
             _=tick.tick()=>{
+                let applied=profile::applied();
+                if applied>acknowledged{
+                    request=request.wrapping_add(1);
+                    let mut ack=[0;HEADER_LEN+5];
+                    let body=PacketHeader::new(PacketType::Control,RELIABLE,request,0,5)?.write(&mut ack)?;
+                    body[0]=aether_proto::profile::APPLIED;
+                    body[1..].copy_from_slice(&applied.to_le_bytes());
+                    peer.send_reliable(&ack).await?;
+                    acknowledged=applied;
+                }
                 for _ in 0..32 {
                     let n=session.pop_touch(&mut input)?;
                     if n==0{break}
@@ -234,6 +253,9 @@ async fn stream(peer: &mut Peer, session: &Session, mode: VideoMode) -> Result<(
                 let h=*p.header();
                 bytes+=buf.len() as i64;
                 match p.kind(){
+                    PacketType::Control if p.payload().first()==Some(&aether_proto::profile::PROFILE)=>{
+                        profile::receive(p)?;
+                    }
                     PacketType::AudioOpus if audio.advance(h.sequence).is_ok()=>{
                         if let Err(e)=decoder.decode(session,h.timestamp_us,p.payload()) && !matches!(e,Error::Full){return Err(e.into())}
                     }

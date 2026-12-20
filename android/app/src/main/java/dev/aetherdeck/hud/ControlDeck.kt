@@ -42,7 +42,7 @@ internal class ControlDeck(
         floatArrayOf(0f,.48f,1f),Shader.TileMode.CLAMP)
     private val shine = LinearGradient(-50f,-38f,50f,38f,0x99ffffff.toInt(),0x4802060a,Shader.TileMode.CLAMP)
     private val shadow = RadialGradient(0f,0f,35f,0xbb02060a.toInt(),0x0002060a,Shader.TileMode.CLAMP)
-    var minimal = false
+    private val minimal get() = controls.minimal
     var allowEffects = false
 
     init {
@@ -55,9 +55,11 @@ internal class ControlDeck(
 
     override fun onDraw(canvas: Canvas) {
         if (!controls.enabled) return
-        deck(canvas,controls.x[0],controls.y[0],80f,true)
-        deck(canvas,controls.x[1],controls.y[2],90f,false)
+        if (controls.visible[0]) deck(canvas,controls.x[0],controls.y[0],80f,true)
+        if (controls.visible[1] || controls.visible[2] || controls.visible[3] || controls.visible[4])
+            deck(canvas,controls.x[1],controls.y[2],90f,false)
         for (i in 1..4) {
+            if (!controls.visible[i]) continue
             canvas.save()
             canvas.translate(controls.x[i],controls.y[i])
             canvas.scale(controls.deckSize,controls.deckSize)
@@ -75,12 +77,12 @@ internal class ControlDeck(
             face.shader = if (down) pressed else button
             canvas.drawCircle(0f,0f,20f,face)
             ink.color = if (down) -1 else 0xffe6e5e5.toInt()
-            ink.textSize = 13f
-            canvas.drawText(ControlMap.names[i],0f,4.7f,ink)
+            caption(canvas, i, 13f, 35f)
             canvas.restore()
         }
 
         for (i in ControlMap.FIRST_TRIGGER until ControlMap.COUNT) {
+            if (!controls.visible[i]) continue
             val down = controls.owner[i] >= 0
             val w = controls.radius[i] / controls.unit
             canvas.save()
@@ -101,11 +103,18 @@ internal class ControlDeck(
             line.shader = null
             line.color = 0x25ffffff
             canvas.drawRoundRect(-w+3f,-14f,w-3f,14f,13f,13f,line)
-            ink.textSize = 11f
             ink.color = 0xffe6e5e5.toInt()
-            canvas.drawText(ControlMap.names[i],0f,4f,ink)
+            caption(canvas, i, 11f, 2f * w - 12f)
             canvas.restore()
         }
+    }
+
+    private fun caption(canvas: Canvas, index: Int, size: Float, available: Float) {
+        val text = controls.captions[index]
+        ink.textSize = size
+        val width = ink.measureText(text)
+        if (width > available) ink.textSize = size * available / width
+        canvas.drawText(text, 0f, ink.textSize * .36f, ink)
     }
 
     private fun deck(canvas: Canvas, x: Float, y: Float, half: Float, stick: Boolean) {
@@ -165,6 +174,11 @@ internal class ControlDeck(
         canvas.drawCircle(0f,0f,27f,face)
         line.shader = null
         line.color = 0x1effffff
-        canvas.drawCircle(0f,0f,11.9f,line)
+        if (controls.keys[0].isEmpty()) {
+            canvas.drawCircle(0f,0f,11.9f,line)
+        } else {
+            ink.color = 0xffe6e5e5.toInt()
+            caption(canvas, 0, 11f, 43f)
+        }
     }
 }

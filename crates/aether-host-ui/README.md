@@ -10,7 +10,7 @@ Place `aether-host-ui.exe`, `aether-host-daemon.exe`, `libopus-0.dll` and `OPUS-
 6. Choose **Pair handheld**, review the window, process, address and permissions, and approve the prompt. The companion rechecks these values, then starts the local host in its own visible console. Scan the QR code, compare both codes, and type the phone's code in the terminal. Bring the game to the foreground within 15 seconds after approval.
 7. Press **Ctrl+C** in the host terminal to stop. Closing the companion alone leaves the separate host process running after confirmation.
 
-The companion uses window-targeted video, process-tree audio and foreground Windows touch. Guest ADB injection is available through the host CLI only. Private-display routing, AC lid override and spectator controls are not exposed by the picker. The current UI uses native Win32 controls, DWM title styling and owner-drawn GDI surfaces. The HLSL files have a separate validation path and are not loaded by this executable.
+The companion uses window-targeted video, process-tree audio and foreground Windows touch. For emulator management, APK installation, guest touch selection and profile import see [Game controls](../../docs/game-controls.md). Private-display routing, AC lid override and spectator controls are not exposed by the picker. The current UI uses native Win32 controls, DWM title styling and owner-drawn GDI surfaces. The HLSL files have a separate validation path and are not loaded by this executable.
 
 ## Build and verification
 
@@ -22,4 +22,4 @@ cargo clippy --locked -p aether-host-ui --all-targets --target x86_64-pc-windows
 cargo build --locked -p aether-host-ui -p aether-host-daemon --release --target x86_64-pc-windows-gnu
 ```
 
-Two portable tests validate dimensions, supported frame rates, private addresses, process identifiers, handles and exact CLI argument order. The release executable is a PE32+ Windows GUI application. Windows interaction, screen rendering, actual capture and QR pairing require a hardware acceptance run.
+Portable tests validate dimensions, rates, private addresses, handles, command arguments, control imports and coordinate conversions. The release executable is a PE32+ Windows GUI application. Windows interaction, screen rendering, actual capture and QR pairing require a hardware acceptance run.

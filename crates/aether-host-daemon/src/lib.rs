@@ -1,6 +1,7 @@
 #![forbid(unsafe_code, unsafe_op_in_unsafe_fn)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Local window stream profile. Only encoded data crosses this boundary.
+pub mod controls;
 use aether_crypto::LockedBytes;
 use aether_proto::{
     media::{CHUNK, LIMIT, READY, READY_FEC, VideoMode},
@@ -29,8 +30,11 @@ pub fn display_code(qr: &[u8]) -> Result<Zeroizing<String>> {
 }
 
 pub async fn configure(peer: &mut Peer, mode: VideoMode) -> Result<Sender> {
+    configure_at(peer, mode, 1).await
+}
+async fn configure_at(peer: &mut Peer, mode: VideoMode, serial: u32) -> Result<Sender> {
     let mut data = [0u8; HEADER_LEN + 8];
-    PacketHeader::new(PacketType::Control, RELIABLE, 1, 0, 8)?
+    PacketHeader::new(PacketType::Control, RELIABLE, serial, 0, 8)?
         .write(&mut data)?
         .copy_from_slice(&mode.bytes());
     VideoMode::parse(Packet::parse(&data)?)?;

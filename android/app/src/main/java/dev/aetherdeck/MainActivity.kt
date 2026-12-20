@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var scanner: QrScanner? = null
     private var playback: VideoSurfaceController? = null
     private var hud: GameplayHud? = null
+    private var profileRevision = 0L
     private var connecting = false
     private var stage = 0
     private var started = false
@@ -219,12 +220,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun syncProfile(overlay: GameplayHud): Boolean {
+        val revision = NativeLink.read(6)
+        if (revision <= profileRevision) return true
+        val payload = NativeLink.profile() ?: return false
+        if (!overlay.applyProfile(payload)) return false
+        profileRevision = revision
+        NativeLink.profileApplied(revision)
+        return true
+    }
+
     private val poll = object : Runnable {
         override fun run() {
             if (!connecting) return
             val value = NativeLink.read(0).toInt()
             if (value != stage && !(stage == 3 && value == 2)) transition(value)
             if (value == 5) {
+                if (hud?.let { syncProfile(it) } == false) {
+                    stop("Could not apply the PC controls. Check the selected game and pair again.")
+                    return
+                }
                 hud?.setStats(NativeLink.read(3).toInt(),NativeLink.read(4).toInt(),NativeLink.read(5).toInt())
             }
             if (connecting) root.postDelayed(this,if (value == 5) 500L else 70L)
@@ -244,6 +259,7 @@ class MainActivity : Activity() {
             root.post { if (connecting) stop("Touch input stopped ($result). Start a new stream to reconnect.") }
         }
         val overlay = GameplayHud(this,touch)
+        if (!syncProfile(overlay)) return stop("Could not read the PC game profile. Review its controls and pair again.")
         hud = overlay
         plane.addView(view,panel())
         plane.addView(overlay,panel())
@@ -275,6 +291,7 @@ class MainActivity : Activity() {
         playback?.close()
         playback = null
         hud = null
+        profileRevision = 0L
         if (active) NativeLink.signal(0)
         home(reason)
     }
