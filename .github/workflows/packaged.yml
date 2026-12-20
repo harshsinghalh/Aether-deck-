@@ -1,0 +1,47 @@
+name: Packaged app stress tests
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing release or draft tag
+        default: v0.2.0
+        required: true
+      apk_sha256:
+        description: SHA256 of signed APK
+        default: 5f1c4748509b28cb9d24cfe6b487df21359f67e177c94738450804c0632e3142
+        required: true
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Download signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.apk_sha256 }}
+        run: |
+          [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $DIGEST =~ ^[a-f0-9]{64}$ ]]
+          gh release download "$VERSION" -p 'AetherDeck*.apk'
+          apk=(AetherDeck*.apk)
+          test "${#apk[@]}" = 1
+          mv "${apk[0]}" app.apk
+          echo "$DIGEST  app.apk" | sha256sum -c -
+      - name: Boot disposable Android 15 with ARM translation and test
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "platform-tools" "$image" > sdk.log
+          echo no | avdmanager create avd -n QA -k "$image" -d pixel_6
+          emulator -avd QA -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back emulated -memory 3072 > boot.log 2>&1 &
+          trap 'tail -20 boot.log; adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          bash tools/qa/android-stress.sh app.apk 35

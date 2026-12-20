@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Disposable Android emulator only. Never attach a phone or real QR code to this test.
+set -euo pipefail
+apk=${1:?APK file}
+cycles=${2:-40}
+pkg=dev.aetherdeck
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+adb shell getprop ro.product.cpu.abilist
+adb install "$apk"
+adb logcat -c
+dump() {
+    adb shell uiautomator dump /sdcard/home.xml >/dev/null
+    adb exec-out cat /sdcard/home.xml
+}
+report() {
+    adb logcat -b crash -d | tail -80
+    adb shell dumpsys activity exit-info "$pkg" | grep -E 'reason=|description=' | head -12 || true
+}
+trap report ERR
+launch() {
+    adb shell am start -W -n "$pkg/.MainActivity" | grep -E 'Status: ok'
+    sleep 0.35
+    adb shell pidof "$pkg" >/dev/null
+    adb shell dumpsys window windows | grep -E 'mCurrentFocus=.*dev.aetherdeck' >/dev/null
+}
+check_home() {
+    xml=$(dump)
+    grep -F 'text="Scan PC code"' <<<"$xml" >/dev/null
+    grep -F 'text="AetherDeck"' <<<"$xml" >/dev/null
+}
+for ((i=1;i<=cycles;i++)); do
+    adb shell am force-stop "$pkg"
+    launch
+    if (( i==1 || i%5==0 || i==cycles )); then
+        check_home
+        echo "Home rendered at cold launch $i"
+    fi
+    adb shell input keyevent HOME
+    launch
+done
+adb shell pm grant "$pkg" android.permission.CAMERA
+check_home
+read -r x y < <(python3 -c 'import re,sys,xml.etree.ElementTree as E
+node=next(n for n in E.fromstring(sys.stdin.read()).iter("node") if n.get("text")=="Scan PC code")
+a,b,c,d=map(int,re.findall("[0-9]+",node.get("bounds")))
+print((a+c)//2,(b+d)//2)' <<<"$xml")
+for i in {1..8}; do
+    adb shell input tap "$x" "$y"
+    sleep 0.7
+    grep -q 'Scan the QR code on your PC' <<<"$(dump)"
+    adb shell input keyevent BACK
+    check_home
+    echo "Camera open/back $i"
+done
+adb shell monkey -p "$pkg" -s 82463 --pct-syskeys 0 --pct-anyevent 0 --pct-appswitch 5 --throttle 20 2000 > monkey.log
+grep -F 'Events injected: 2000' monkey.log
+adb shell am force-stop "$pkg"
+launch
+check_home
+if adb logcat -b crash -d | grep -F 'dev.aetherdeck'; then report; exit 1; fi
+echo "$cycles cold/warm launch pairs, 8 camera cycles and 2,000 input events passed"
