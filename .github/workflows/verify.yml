@@ -76,6 +76,10 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
+      - name: Install Skia graphics libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libegl1 libgl1
       - name: Check shader compilation
         run: |
           python3.12 -m venv "$RUNNER_TEMP/shader-tools"
