@@ -1,0 +1,25 @@
+name: Attach verified v0.2.0 test builds
+on:
+  push:
+    branches: [deliver-v0.2.0-490015398]
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'harshsinghalh/Aether-deck-' && github.actor == 'harshsinghalh'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Verify artifacts and attach them to the matching draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "a30b4a158e1d06be305fb23e0fd2633e10d0405cdf63e37225cc426a645dd8f7  SHA256SUMS.txt" | sha256sum --check
+          sha256sum --check SHA256SUMS.txt
+          gh api repos/harshsinghalh/Aether-deck-/releases/490015398 |             jq -e '.draft and .prerelease and .tag_name == "v0.2.0" and .target_commitish == "1c447a7d60a36b00c6e4f54a1f9186d4a9ce2a5f" and (.assets | length == 0)'
+          gh release upload v0.2.0 --repo harshsinghalh/Aether-deck- AetherDeck-arm64-test.apk AetherDeck-Windows-x64.zip AetherDeck-Engineering.zip AetherDeck-Source.zip Game-controls.md SHA256SUMS.txt
