@@ -1,25 +1,48 @@
-name: Attach verified v0.2.0 test builds
+name: Verify packaged Android and Windows 0.2.1 downloads
 on:
   push:
     branches: [deliver-v0.2.0-490015398]
 permissions:
-  contents: write
+  contents: read
+defaults:
+  run:
+    working-directory: v0.2.1
 jobs:
-  attach:
-    if: github.repository == 'harshsinghalh/Aether-deck-' && github.actor == 'harshsinghalh'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
-      - name: Verify artifacts and attach them to the matching draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
+      - shell: bash
+        run: sha256sum -c SHA256SUMS.txt
+      - run: ./windows-stress.ps1 -Setup ./AetherDeck-Setup-x64.exe
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Install Android SDK emulator image
         run: |
           set -euo pipefail
-          echo "a30b4a158e1d06be305fb23e0fd2633e10d0405cdf63e37225cc426a645dd8f7  SHA256SUMS.txt" | sha256sum --check
-          sha256sum --check SHA256SUMS.txt
-          gh api repos/harshsinghalh/Aether-deck-/releases/490015398 |             jq -e '.draft and .prerelease and .tag_name == "v0.2.0" and .target_commitish == "1c447a7d60a36b00c6e4f54a1f9186d4a9ce2a5f" and (.assets | length == 0)'
-          gh release upload v0.2.0 --repo harshsinghalh/Aether-deck- AetherDeck-arm64-test.apk AetherDeck-Windows-x64.zip AetherDeck-Engineering.zip AetherDeck-Source.zip Game-controls.md SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$image" > sdk.log
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n QA -k "$image" -d pixel_6
+      - name: Boot, install, exercise cold and warm launch, camera and touch input
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          emulator -avd QA -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back emulated -memory 3072 > boot.log 2>&1 &
+          trap 'tail -20 boot.log; adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          bash android-stress.sh AetherDeck-0.2.1-arm64.apk 35
