@@ -19,6 +19,9 @@ jobs:
         run: sha256sum -c SHA256SUMS.txt
       - run: ./windows-stress.ps1 -Setup ./AetherDeck-Setup-x64.exe
   android:
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      ANDROID_USER_HOME: /home/runner/.android
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     strategy:
@@ -36,13 +39,23 @@ jobs:
           sudo setfacl -m u:"$USER":rw /dev/kvm || sudo chown "$USER" /dev/kvm
           image='system-images;android-${{ matrix.api }};google_apis;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$image" > sdk.log
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n QA -k "$image" -d pixel_6
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n QA -k "$image" -d pixel_6 -p "$ANDROID_AVD_HOME/QA.avd"
+          test -s "$ANDROID_AVD_HOME/QA.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/QA.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$(cut -d';' -f2 <<<"$image" | cut -d- -f2)" > "$ANDROID_AVD_HOME/QA.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx QA
       - name: Boot, install, exercise cold and warm launch, camera and touch input
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          emulator -avd QA -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back emulated -memory 3072 > boot.log 2>&1 &
+          emulator -avd QA -no-window -gpu swiftshader -no-snapshot -no-audio -no-boot-anim -camera-back emulated -memory 3072 > boot.log 2>&1 &
           trap 'tail -20 boot.log; adb emu kill || true' EXIT
-          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          pid=$!
+          for attempt in {1..150}; do
+            kill -0 "$pid"
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent 82
           bash android-stress.sh AetherDeck-0.2.1-arm64.apk 35
