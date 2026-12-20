@@ -4,9 +4,12 @@
 mod memory;
 pub use memory::{LockedBytes, LockedRing};
 
+pub mod approval;
 pub mod pairing;
 pub mod session;
 pub mod spectator;
+#[cfg(windows)]
+pub mod windows_identity;
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {

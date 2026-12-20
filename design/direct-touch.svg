@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 888 400" width="888" height="400" font-family="Inter,Arial,sans-serif"><title>01 · Direct touch</title>
+<defs><filter id="raise" x="-40%" y="-55%" width="180%" height="220%"><feDropShadow dx="0" dy="5" stdDeviation="4.5" flood-color="#000000" flood-opacity=".48"/></filter><linearGradient id="gradient473" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#102530" stop-opacity="1"/><stop offset="0.35" stop-color="#335c70" stop-opacity="1"/><stop offset="0.62" stop-color="#1b3946" stop-opacity="1"/><stop offset="1" stop-color="#07151d" stop-opacity="1"/></linearGradient></defs>
+<g id="layer-81" transform="translate(0 0)"><title>Preview background · Hide for transparent HUD</title><rect x="0" y="0" rx="0" width="888" height="400" fill="url(#gradient473)" /></g>
+<g id="layer-82" transform="translate(0 0)"><title>Controls</title><g id="layer-84" transform="translate(412 2)"><title>Session / Collapsed</title><rect x="0" y="0" rx="2" width="64" height="4" fill="#5cc39d" fill-opacity="0.85" /></g>
+</g>
+</svg>

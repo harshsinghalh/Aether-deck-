@@ -6,12 +6,12 @@ The lead owns the workspace, lockfile, dependency review, proto, frozen FFI decl
 |---|---|---|
 | 01 | Root, docs/adr, wire, aether-proto, initial ABI declarations | v1 frozen |
 | 02 | aether-crypto, threat model, identity bridges | Phase 1 verified |
-| 03 | aether-transport, aether-spectator-sfu, tools/net-chaos | Phase 2 underway |
-| 04 | Capture, audio, power, emulator bridge and host daemon | Phase 2 underway |
-| 05 | Windows input and guest-agent | Phase 2 underway |
-| 06 | Android core after freeze, cpp, engine | Phase 2 underway |
-| 07 | Native user interfaces, motion, shaders, spectator-web | Awaiting gate 2 |
-| 08 | CI, QA, latency harness, fuzzing and audit | Phase 2 underway |
+| 03 | aether-transport, aether-spectator-sfu, tools/net-chaos | QUIC loopback and isolated loss recovery passed |
+| 04 | Capture, audio, power, emulator bridge and host daemon | x64 cross-build passed, hardware pending |
+| 05 | Windows input and guest-agent | Windows and guest targets built, injection timing pending |
+| 06 | Android core after freeze, cpp, engine | ARM64 API 29 package verified, device run pending |
+| 07 | Native user interfaces, motion, shaders, spectator-web | Compose inputs stable, DXC and host Skia passed, device checks open |
+| 08 | CI, QA, latency harness, fuzzing and audit | Local QA passed, physical checks open |
 
 ## Locked decisions
 
@@ -19,6 +19,6 @@ The wire contract is in docs/wire-protocol.md. Android control declarations are 
 
 ## Release gates
 
-Only record measured results. Physical hardware validation needs Windows graphics, power and input hardware, a supported Android handset and LAN/USB. No signing credentials are present. Hardware checks remain blocking.
+Only record measured results. Physical hardware validation needs Windows graphics, power and input hardware, a supported Android handset and LAN/USB. No production signing credentials are present. Hardware checks remain blocking.
 
-Gate 1 passed on Linux. 20 tests, strict Clippy, RustSec and two cross-target cargo checks. See docs/phase-1.md. Gate 2 requires encrypted QUIC loopback with 1080p120 synthetic content and ten-finger input. Keep any test generator strictly in the harness.
+Gate 1 passed on Linux. 20 tests, strict Clippy, RustSec and two cross-target cargo checks. See docs/phase-1.md. Gate 2 passed for an encrypted QUIC loopback with 120 synthetic 1080p frames at 120 Hz and 120 ten-contact reports. Keep synthetic media strictly inside test harnesses. Gate 3 has a clean Kotlin Compose report for layers 2 and 3, strict DXC results and host Skia raster checks. Device shader behavior is unverified. Use docs/engineering-build.md to track the remaining acceptance work. Do not mark integration or release gates complete without evidence.

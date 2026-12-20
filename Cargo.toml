@@ -2,8 +2,21 @@
 resolver = "2"
 members = [
     "crates/aether-android-core",
+    "crates/aether-audio-win",
+    "crates/aether-capture-win",
     "crates/aether-crypto",
+    "crates/aether-emulator-bridge",
+    "crates/aether-host-daemon",
+    "crates/aether-host-ui",
+    "crates/aether-input-win",
+    "crates/aether-power-win",
     "crates/aether-proto",
+    "crates/aether-spectator-sfu",
+    "crates/aether-transport",
+    "tools/latency-harness",
+    "tools/loopback",
+    "tools/net-chaos",
+    "tools/qa",
 ]
 
 [workspace.package]

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>AetherDeck · Spectator</title>
+  <link rel="stylesheet" href="./viewer.css">
+  <script type="module" src="./viewer.mjs"></script>
+</head>
+<body>
+  <main>
+    <canvas aria-label="Live game playback" hidden></canvas>
+    <header class="pill" aria-label="Viewing session">
+      <svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true" fill="none" stroke-width="1.5" stroke-linecap="round">
+        <path d="M1 8Q9 -5 17 8T33 8" stroke="#5cc39d"/>
+        <path d="M1 8Q9 21 17 8T33 8" stroke="#0099ff"/>
+      </svg>
+      <span>AetherDeck</span>
+      <span class="state" id="mode">Spectator</span>
+      <button id="sound" type="button" hidden aria-pressed="false">Mute</button>
+      <button id="full" type="button" hidden>Full screen</button>
+      <button id="leave" type="button" hidden>Leave</button>
+    </header>
+    <section aria-labelledby="headline" id="sheet">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="14" rx="3"/><path d="M9 21h6m-3-3v3M10 8l5 3-5 3z"/>
+      </svg>
+      <h1 id="headline">Watch together</h1>
+      <p id="detail" role="status">Open the invitation on the same network as the host.</p>
+      <button id="join" type="button" hidden>Request access</button>
+    </section>
+    <span class="sr" id="event" aria-live="polite"></span>
+  </main>
+</body>
+</html>

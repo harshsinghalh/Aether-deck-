@@ -1,0 +1,35 @@
+// All coordinates and radii are local pixels. Backdrop is a premultiplied shader.
+// Gameplay supplies the plate's own material, never pixels from SurfaceView.
+uniform shader backdrop;
+uniform float2 size;
+uniform float radius;
+uniform float2 deflection;
+uniform float press;
+
+half4 main(float2 p) {
+    float2 halfSize = size * 0.5;
+    float2 pos = p - halfSize;
+    float r = min(radius, min(halfSize.x, halfSize.y));
+    float2 q = abs(pos) - halfSize + r;
+    float2 v = max(q, float2(0.0));
+    float2 square = v * v;
+    float distance = sqrt(sqrt(dot(square, square))) + min(max(q.x,q.y),0.0) - r;
+    float2 grad = v * square;
+    float2 normal = sign(pos) * grad / max(length(grad),0.001);
+    float edge = exp(min(distance,0.0) * 5.0 / max(r,1.0));
+    float2 bend = normal * edge * min(8.0, r * 0.20);
+    float2 uv = p - bend;
+    float2 split = 0.12 * bend;
+    float3 texel = float3(backdrop.eval(uv+split).r, backdrop.eval(uv).g, backdrop.eval(uv-split).b);
+    float raw = dot(texel, float3(0.2126,0.7152,0.0722));
+    float3 base = texel / (1.0 + 1.65 * raw) + float3(0.025,0.049,0.058);
+    float2 light = normalize(float2(-0.59,-0.81) + 0.30 * deflection);
+    float side = dot(light,normal);
+    float fresnel = edge * edge * (0.025 + 0.15 * max(0.0,side));
+    float rim = 1.0 - smoothstep(0.55,1.55,abs(distance+0.9));
+    float lathe = 1.0 - smoothstep(0.15,1.0,abs(distance+5.0));
+    float3 color = base * (1.0 - 0.3*press) + fresnel + rim*(0.24+0.21*side) + lathe*0.065;
+    color += press * float3(0.02,0.14,0.26) * edge;
+    float alpha = (1.0-smoothstep(-1.0,0.0,distance)) * min(1.0,0.59+0.18*edge+rim*0.20);
+    return half4(half3(clamp(color,0.0,1.0) * alpha), half(alpha));
+}

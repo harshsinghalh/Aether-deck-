@@ -1,0 +1,20 @@
+// Periodic angular distance keeps the Gaussian continuous at the seam.
+uniform float2 size;
+uniform float radius;
+uniform float phase;
+half4 main(float2 p) {
+    float2 halfSize = 0.5 * size;
+    float2 pos = p - halfSize;
+    float r = min(radius,min(halfSize.x,halfSize.y));
+    float2 q = abs(pos) - halfSize + r;
+    float2 v = max(q,float2(0.0));
+    float2 square = v*v;
+    float d = sqrt(sqrt(dot(square,square))) + min(max(q.x,q.y),0.0) - r + 1.5;
+    float2 s = pos / max(halfSize,float2(1.0));
+    float2 dir = s / max(length(s),0.0001);
+    float reach = max(0.0,1.0-dot(dir,float2(cos(phase),sin(phase))));
+    float hot = exp(-reach * 22.0);
+    float a = (0.26+0.70*hot) * exp(-d*d*0.61);
+    float3 col = mix(float3(0.071,0.408,0.784),float3(0.36,0.765,0.616),hot);
+    return half4(half3(col*a),half(a));
+}

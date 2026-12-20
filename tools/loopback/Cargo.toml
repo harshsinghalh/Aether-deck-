@@ -1,0 +1,15 @@
+[package]
+name = "aether-loopback"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aether-proto.workspace = true
+aether-crypto.workspace = true
+aether-transport = { path = "../../crates/aether-transport" }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }

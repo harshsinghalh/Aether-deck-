@@ -1,0 +1,24 @@
+[package]
+name = "aether-host-daemon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aether-emulator-bridge = {path="../aether-emulator-bridge"}
+aether-transport = {path="../aether-transport"}
+aether-crypto.workspace = true
+aether-proto.workspace = true
+tokio = {version="1",features=["macros","rt-multi-thread","time","sync","signal"]}
+qrcode = {version="0.14",default-features=false}
+zeroize="1.9"
+
+[target.'cfg(windows)'.dependencies]
+aether-capture-win={path="../aether-capture-win"}
+aether-audio-win={path="../aether-audio-win"}
+aether-input-win={path="../aether-input-win"}
+windows = {version="0.62.2", features=["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_System_Console"]}

@@ -156,6 +156,12 @@ impl Direction {
 }
 
 pub struct Session {
+    pub(crate) binding: [u8; 32],
+    datagram: Records,
+    ordered: Records,
+}
+
+struct Records {
     outbound: Direction,
     inbound: Direction,
     started: Instant,
@@ -169,16 +175,51 @@ impl Session {
             return Err(Error::Auth);
         }
         let salt = state.get_handshake_hash();
-        let up = Direction::new(seed, salt, b"AetherDeck/1 handheld to host")?;
-        let down = Direction::new(seed, salt, b"AetherDeck/1 host to handheld")?;
-        let (outbound, inbound) = if client { (up, down) } else { (down, up) };
         Ok(Self {
+            binding: salt.try_into().map_err(|_| Error::Invalid)?,
+            datagram: Records::new(
+                client,
+                Direction::new(seed, salt, b"AetherDeck/1 handheld to host")?,
+                Direction::new(seed, salt, b"AetherDeck/1 host to handheld")?,
+            ),
+            ordered: Records::new(
+                client,
+                Direction::new(seed, salt, b"AetherDeck/1 stream handheld to host")?,
+                Direction::new(seed, salt, b"AetherDeck/1 stream host to handheld")?,
+            ),
+        })
+    }
+
+    /// Seal a datagram. The returned prefix precedes the encrypted payload.
+    pub fn seal(&mut self, payload: &mut [u8]) -> Result<[u8; PREFIX_LEN]> {
+        self.datagram.seal(payload)
+    }
+
+    pub fn open(&mut self, prefix: &[u8], payload: &mut [u8]) -> Result<()> {
+        self.datagram.open(prefix, payload)
+    }
+
+    /// Reliable records have independent keys, counters and replay windows.
+    /// A burst of datagrams must not invalidate a delayed touch release.
+    pub fn seal_reliable(&mut self, payload: &mut [u8]) -> Result<[u8; PREFIX_LEN]> {
+        self.ordered.seal(payload)
+    }
+
+    pub fn open_reliable(&mut self, prefix: &[u8], payload: &mut [u8]) -> Result<()> {
+        self.ordered.open(prefix, payload)
+    }
+}
+
+impl Records {
+    fn new(client: bool, up: Direction, down: Direction) -> Self {
+        let (outbound, inbound) = if client { (up, down) } else { (down, up) };
+        Self {
             outbound,
             inbound,
             started: Instant::now(),
             sequence: 0,
             replay: Replay::default(),
-        })
+        }
     }
 
     /// Returns the epoch, sequence, and detached tag. Place these 28 bytes
@@ -297,7 +338,7 @@ mod tests {
     fn byte_and_time_rotation() -> Result<()> {
         let (mut client, mut host) = pair()?;
         let mut a = [7; 32];
-        client.outbound.bytes = ROTATE_BYTES - 60;
+        client.datagram.outbound.bytes = ROTATE_BYTES - 60;
         let initial = client.seal(&mut a)?;
         assert_eq!(&initial[..4], &[0, 0, 0, 0]);
         host.open(&initial, &mut a)?;
@@ -305,12 +346,73 @@ mod tests {
         assert_eq!(&next[..4], &[0, 0, 0, 1]);
         host.open(&next, &mut a)?;
         assert!(host.open(&initial, &mut a).is_err());
-        client.started -= ROTATE_TIME;
+        client.datagram.started -= ROTATE_TIME;
         let after = client.seal(&mut a)?;
         assert_eq!(&after[..4], &[0, 0, 0, 2]);
         host.open(&after, &mut a)?;
         assert_eq!(a, [7; 32]);
-        assert!(host.inbound.scratch.iter().all(|b| *b == 0));
+        assert!(host.datagram.inbound.scratch.iter().all(|b| *b == 0));
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_records_survive_datagram_burst_and_rekey() -> Result<()> {
+        let (mut client, mut host) = pair()?;
+        let mut control = [5; 32];
+        let prefix = client.seal_reliable(&mut control)?;
+        assert!(host.open(&prefix, &mut { control }).is_err());
+        for _ in 0..200 {
+            let mut bytes = [9; 32];
+            let tag = client.seal(&mut bytes)?;
+            host.open(&tag, &mut bytes)?;
+        }
+        client.datagram.started -= ROTATE_TIME;
+        let mut bytes = [8; 32];
+        let tag = client.seal(&mut bytes)?;
+        host.open(&tag, &mut bytes)?;
+        host.open_reliable(&prefix, &mut control)?;
+        assert_eq!(control, [5; 32]);
+        assert!(host.open_reliable(&prefix, &mut control).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn viewer_grant_requires_matching_signed_request() -> Result<()> {
+        use crate::{
+            approval::{Purpose, viewer_subject},
+            spectator::Issuer,
+        };
+        use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+        let (client, host) = pair()?;
+        let key = SigningKey::from_bytes(&[2; 32].into()).map_err(|_| Error::Invalid)?;
+        let mut authority = host.authority(key.verifying_key().to_sec1_point(false).as_bytes())?;
+        let viewer = [6; 32];
+        let issuer = Issuer::new()?;
+        for link in [[5; 32], viewer] {
+            let challenge =
+                authority.challenge(Purpose::ApproveSpectator, viewer_subject(&viewer))?;
+            assert_eq!(
+                &challenge.signing_payload()[21..53],
+                client.approval_binding()
+            );
+            let id = challenge.request_id();
+            let signature: Signature = key
+                .try_sign(challenge.signing_payload())
+                .map_err(|_| Error::Auth)?;
+            authority.verify(id, signature.to_der().as_bytes())?;
+            let invitation = authority.invite(&host, id, &issuer, &link);
+            if link != viewer {
+                assert!(invitation.is_err());
+                continue;
+            }
+            let invitation = invitation?;
+            let token = *invitation.token();
+            let (grant, revocation) = issuer.redeem(invitation, &token, &viewer)?;
+            assert!(grant.is_active());
+            assert!(authority.invite(&host, id, &issuer, &link).is_err());
+            revocation.revoke();
+            assert!(!grant.is_active());
+        }
         Ok(())
     }
 

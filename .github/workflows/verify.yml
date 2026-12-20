@@ -1,0 +1,126 @@
+name: Native engineering checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - run: cargo fmt --all --check
+      - run: cargo check --locked --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Install Opus for host-side audio tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libopus0
+      - run: cargo test --locked --workspace
+      - name: Audit Rust syntax including inactive platform code
+        run: cargo run --locked -p aether-qa
+      - name: Build native Windows host
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p aether-host-daemon
+
+  integration:
+    name: Wire mutations and encrypted media
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Exercise independent protocol oracle
+        run: cargo test --locked -p aether-qa --test wire_fuzz
+        env:
+          PROPTEST_CASES: "8192"
+          PROPTEST_RNG_SEED: "812353"
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg strace libopus0
+      - name: Exercise Android networking and decoder queues on Linux
+        run: cargo test --locked -p aether-android-core --features network
+      - name: Transfer and decode synthetic H.264 while returning ten contacts
+        run: cargo run --locked --release -p aether-loopback
+      - name: Check FEC recovery and UDP port migration
+        run: cargo run --locked --release -p net-chaos
+      - name: Test the trace classifier
+        run: python3 -B tools/qa/test_check_writes.py
+      - name: Observe process tree for file writes in a separate run
+        run: python3 tools/qa/check_writes.py target/release/aether-loopback
+
+  shaders:
+    name: Skia RuntimeEffect and DirectX shader checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Check shader compilation
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/shader-tools"
+          "$RUNNER_TEMP/shader-tools/bin/python" -m pip install "skia-python==144.1" "numpy==2.3.5"
+          mkdir -p "$RUNNER_TEMP/dxc"
+          curl -fsSL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz -o "$RUNNER_TEMP/dxc.tar.gz"
+          echo "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005  $RUNNER_TEMP/dxc.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/dxc.tar.gz" -C "$RUNNER_TEMP/dxc"
+          DXC="$RUNNER_TEMP/dxc/bin/dxc" "$RUNNER_TEMP/shader-tools/bin/python" crates/aether-host-ui/shaders/verify.py
+
+  advisories:
+    name: RustSec dependency review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --locked --version 0.22.1
+      - run: cargo audit
+
+  android:
+    name: Android ARM64 and guest DEX
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Prepare API 35 SDK and NDK r27d
+        run: |
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+      - name: Compile frozen JNI signatures in C and C++
+        working-directory: crates/aether-android-core
+        run: |
+          ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$ndk/aarch64-linux-android29-clang" -std=c11 -Werror -Wall -Wextra -Iinclude -fsyntax-only tests/header.c
+          "$ndk/aarch64-linux-android29-clang++" -x c++ -std=c++17 -Werror -Wall -Wextra -Iinclude -fsyntax-only tests/header.c
+      - name: Test guest contacts and enforce binary size
+        run: bash guest-agent/aether-touch-daemon/build.sh
+      - name: Verify HUD Compose stability, QR decoding, ARM64 linkage and unsigned APK
+        run: |
+          curl -fsSL https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip -o "$RUNNER_TEMP/kotlin.zip"
+          echo "a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714  $RUNNER_TEMP/kotlin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP/compiler"
+          KOTLIN_HOME="$RUNNER_TEMP/compiler/kotlinc" bash android/build-apk.sh

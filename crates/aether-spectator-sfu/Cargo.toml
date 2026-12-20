@@ -1,0 +1,27 @@
+[package]
+name = "aether-spectator-sfu"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aether-proto.workspace = true
+aether-crypto.workspace = true
+thiserror.workspace = true
+wtransport = { version = "0.7.2", default-features = false, features = ["ring", "self-signed"], optional = true }
+tokio = { version = "1", features = ["rt", "time", "macros"], optional = true }
+
+[features]
+webtransport = ["dep:wtransport", "dep:tokio"]
+
+[dev-dependencies]
+aether-transport = { path = "../aether-transport" }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+
+[[example]]
+name = "verify-viewer"
+required-features = ["webtransport"]

@@ -12,7 +12,26 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 workspace = true
 
 [dependencies]
+libloading = "0.9.1"
 aether-proto.workspace = true
+aether-crypto.workspace = true
+atomic_refcell = "0.1.13"
+jni-sys = "0.3.0"
+zeroize = "1"
+bytemuck.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 uniffi_udl = "=0.31.0"
+
+[features]
+network = ["dep:aether-transport", "dep:tokio"]
+
+[dependencies.aether-transport]
+path = "../aether-transport"
+optional = true
+
+[dependencies.tokio]
+version = "1"
+features = ["rt-multi-thread", "sync", "time", "macros"]
+optional = true

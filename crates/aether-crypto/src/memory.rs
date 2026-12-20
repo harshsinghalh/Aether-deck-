@@ -261,6 +261,37 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_mapping_stays_locked_and_dump_excluded_after_neighbor_drops() -> io::Result<()> {
+        let first = LockedBytes::new(21)?;
+        let mut second = LockedBytes::new(21)?;
+        second.fill(0x55);
+        drop(first);
+        let address = second.as_ptr() as usize;
+        let maps = std::fs::read_to_string("/proc/self/smaps")?;
+        let mut inside = false;
+        for line in maps.lines() {
+            if let Some((start, end)) = line
+                .split_ascii_whitespace()
+                .next()
+                .and_then(|range| range.split_once('-'))
+            {
+                let low = usize::from_str_radix(start, 16).map_err(io::Error::other)?;
+                let high = usize::from_str_radix(end, 16).map_err(io::Error::other)?;
+                inside = (low..high).contains(&address);
+            }
+            if inside && line.starts_with("VmFlags:") {
+                assert!(line.split_ascii_whitespace().any(|flag| flag == "lo"));
+                assert!(line.split_ascii_whitespace().any(|flag| flag == "dd"));
+                second.zeroize();
+                assert!(second.iter().all(|byte| *byte == 0));
+                return Ok(());
+            }
+        }
+        Err(io::Error::other("mapping absent from procfs"))
+    }
+
     proptest! {
         #[test]
         fn fifo_and_wipe(cap in 1usize..12, ops in prop::collection::vec(any::<Option<u8>>(), 2..200)) {

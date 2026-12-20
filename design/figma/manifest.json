@@ -1,0 +1,8 @@
+{
+  "name": "AetherDeck handheld controls",
+  "api": "1.0.0",
+  "main": "controls.js",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {"allowedDomains": ["none"]}
+}

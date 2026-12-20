@@ -1,0 +1,15 @@
+[package]
+name = "net-chaos"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aether-transport = { path = "../../crates/aether-transport" }
+aether-proto.workspace = true
+aether-crypto.workspace = true
+tokio = { version = "1", features = ["rt", "macros", "time"] }

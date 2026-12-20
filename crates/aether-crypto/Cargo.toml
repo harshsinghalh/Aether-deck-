@@ -20,12 +20,15 @@ chacha20 = { version = "0.10", features = ["rng", "zeroize"] }
 ed25519-dalek = "3"
 x25519-dalek = "3"
 thiserror = "2"
+p256 = {version = "0.14", default-features = false, features = ["ecdsa"]}
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Memory"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Memory", "Win32_Security_Cryptography"] }
+windows = { version = "0.62.2", features = ["Security_Credentials_UI", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging"] }
+windows-future = "0.3.2"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

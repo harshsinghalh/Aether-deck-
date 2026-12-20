@@ -1,0 +1,19 @@
+// Two strands with perspective, cross-fading in depth. Level is normalized.
+uniform float2 size;
+uniform float phase;
+uniform float level;
+half4 main(float2 p) {
+    float2 uv = p / max(size,float2(1.0));
+    float wave = uv.x*10.0 - phase;
+    float y = (uv.y - 0.5) * size.y;
+    float z = 0.5 + 0.5*cos(wave);
+    float dy = sin(wave) * size.y * (0.18 + 0.15*clamp(level,0.0,1.0));
+    float w = max(0.7, size.y*0.060);
+    float2 offset = float2(y-dy,y+dy)/w;
+    float2 lines = exp(-offset*offset);
+    float a = lines.x*(0.35+0.65*z);
+    float b = lines.y*(1.0-0.65*z)*(1.0-a);
+    float3 col = a*float3(0.36,0.765,0.616) + b*float3(0.07,0.56,1.0);
+    float fade = smoothstep(0.0,0.1,min(uv.x,1.0-uv.x));
+    return half4(half3(col*fade),half((a+b)*fade));
+}

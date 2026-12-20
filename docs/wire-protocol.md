@@ -46,3 +46,11 @@ Only the handshake can advance Disconnected → Pairing → Authenticated. Start
 ## Clocks
 
 For local t0 and t3 and remote t1 and t2, RTT = (t3 − t0) − (t2 − t1). Remote offset = ((t1 − t0) + (t2 − t3)) / 2. Ignore negative delays or overflow. The clock selects the least delayed sample from the last sixteen. This does not measure physical scanout or prove symmetric paths.
+
+## Direct LAN player profile
+
+After key confirmation the host sends reliable Control serial 1. Its eight-byte payload is 0x03, a codec byte, then width, height and frame rate as three little-endian u16 values. Accept even dimensions in 2–8192 and rates 60, 90, 120 or 144. The parser reserves codec IDs 1–3. The live host sends AVC (1) at a target of 18 Mbit/s. The player replies with reliable Control 0x04 after playback setup. It can request a new keyframe with 0x05.
+
+Each VideoSlice datagram begins its payload with a zero-based little-endian u16 index and a little-endian u16 fragment count. Encoded fragments are 1,000 bytes except the final fragment, which is 1–1,000 bytes. Fragments share the access unit timestamp, count and KEY_FRAME bit. Only the last index carries END_OF_FRAME. Cap each assembled access unit at 524,288 bytes. Allow reordering within the current unit and drop unfinished older units when newer timestamps arrive. Never feed a partial access unit to the decoder. AudioOpus datagrams carry one 5 ms compressed packet at 48 kHz stereo. Video and audio have independent application serials.
+
+Down, up and cancel transitions use the reliable path. Coalescible moves can use datagrams. Close the input path and cancel contacts on disconnect. The optional parity and spectator modules have their own tests and are outside this direct stream profile.

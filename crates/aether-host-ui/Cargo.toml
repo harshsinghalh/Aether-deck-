@@ -1,0 +1,24 @@
+[package]
+name = "aether-host-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+if-addrs = "0.15"
+aether-capture-win = {path="../aether-capture-win"}
+
+[target.'cfg(windows)'.dependencies]
+aether-emulator-bridge = {path="../aether-emulator-bridge"}
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation", "Win32_System_WinRT_Graphics_Capture", "Graphics_Capture"
+] }
+windows-sys = {version="0.61.2", features=[
+    "Win32_Foundation", "Win32_Security", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls"
+]}

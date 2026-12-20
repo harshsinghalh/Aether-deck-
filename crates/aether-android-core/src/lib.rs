@@ -19,3 +19,45 @@ const _: () = {
     assert!(std::mem::offset_of!(AetherVideoMeta, flags) == 12);
     assert!(std::mem::offset_of!(AetherVideoMeta, codec) == 14);
 };
+
+mod audio;
+mod opus;
+pub use opus::OpusDecoder;
+mod ffi;
+mod ring;
+mod session;
+pub use audio::PlayoutClock;
+pub use ffi::{
+    Java_dev_aetherdeck_engine_NativeBridge_submitTouchFrame, aether_poll_video_nal,
+    aether_pull_audio_pcm,
+};
+pub use session::{MAX_AUDIO_FRAMES, MAX_TOUCH_PACKET, Session};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Opus decoder unavailable")]
+    CodecUnavailable,
+    #[error("invalid data or format")]
+    Invalid,
+    #[error("no active session")]
+    Offline,
+    #[error("slot or session in use")]
+    Full,
+    #[error("destination too small")]
+    TooSmall,
+    #[error("could not lock memory")]
+    Memory(#[from] std::io::Error),
+}
+impl Error {
+    fn code(&self) -> i32 {
+        match self {
+            Self::Invalid => -1,
+            Self::Offline | Self::Memory(_) | Self::CodecUnavailable => -2,
+            Self::Full => -3,
+            Self::TooSmall => -4,
+        }
+    }
+}
+
+#[cfg(feature = "network")]
+mod link;
