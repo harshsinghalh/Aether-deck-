@@ -6,7 +6,7 @@ The lead owns the workspace, lockfile, dependency review, proto, frozen FFI decl
 |---|---|---|
 | 01 | Root, docs/adr, wire, aether-proto, initial ABI declarations | v1 frozen |
 | 02 | aether-crypto, threat model, identity bridges | Phase 1 verified |
-| 03 | aether-transport, aether-spectator-sfu, tools/net-chaos | QUIC loopback and isolated loss recovery passed |
+| 03 | aether-transport, aether-spectator-sfu, tools/net-chaos | Protected LAN stream and QUIC loopback passed on Linux, physical failover open |
 | 04 | Capture, audio, power, emulator bridge and host daemon | x64 cross-build passed, hardware pending |
 | 05 | Windows input and guest-agent | Windows and guest targets built, injection timing pending |
 | 06 | Android core after freeze, cpp, engine | ARM64 API 29 package verified, device run pending |

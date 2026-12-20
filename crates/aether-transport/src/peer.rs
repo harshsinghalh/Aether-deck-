@@ -180,6 +180,11 @@ impl Peer {
             .saturating_sub(MIN_RECORD)
             .min(MAX_PAYLOAD)
     }
+    /// Cumulative QUIC packet counters on this connection's current path.
+    pub fn path_packets(&self) -> (u64, u64) {
+        let path = self.connection.stats().path;
+        (path.sent_packets, path.lost_packets)
+    }
     pub fn rtt(&self) -> Duration {
         self.connection.rtt()
     }

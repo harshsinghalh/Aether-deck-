@@ -3,10 +3,10 @@
 //! Local window stream profile. Only encoded data crosses this boundary.
 use aether_crypto::LockedBytes;
 use aether_proto::{
-    media::{CHUNK, LIMIT, READY, VideoMode},
+    media::{CHUNK, LIMIT, READY, READY_FEC, VideoMode},
     *,
 };
-use aether_transport::Peer;
+use aether_transport::{Peer, fec::VideoEncoder};
 use qrcode::{EcLevel, QrCode, Version, bits::Bits, render::unicode::Dense1x2};
 use zeroize::Zeroizing;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -28,7 +28,7 @@ pub fn display_code(qr: &[u8]) -> Result<Zeroizing<String>> {
     ))
 }
 
-pub async fn configure(peer: &mut Peer, mode: VideoMode) -> Result<()> {
+pub async fn configure(peer: &mut Peer, mode: VideoMode) -> Result<Sender> {
     let mut data = [0u8; HEADER_LEN + 8];
     PacketHeader::new(PacketType::Control, RELIABLE, 1, 0, 8)?
         .write(&mut data)?
@@ -37,20 +37,26 @@ pub async fn configure(peer: &mut Peer, mode: VideoMode) -> Result<()> {
     peer.send_reliable(&data).await?;
     let ack = peer.recv_reliable().await?;
     let p = Packet::parse(&ack)?;
-    if p.kind() != PacketType::Control || p.payload() != [READY] {
+    if p.kind() != PacketType::Control {
         return Err("player did not confirm decoder readiness".into());
     }
-    Ok(())
+    match p.payload() {
+        [READY] => Sender::new(None),
+        [READY_FEC] => Sender::new(Some(VideoEncoder::new()?)),
+        _ => Err("unsupported video protection profile".into()),
+    }
 }
 
 pub struct Sender {
     scratch: LockedBytes,
+    protection: Option<VideoEncoder>,
     video: u32,
     audio: u32,
 }
 impl Sender {
-    pub fn new() -> Result<Self> {
+    fn new(protection: Option<VideoEncoder>) -> Result<Self> {
         Ok(Self {
+            protection,
             scratch: LockedBytes::new(MAX_PACKET)?,
             video: 0,
             audio: 0,
@@ -59,6 +65,17 @@ impl Sender {
     pub async fn video(&mut self, peer: &mut Peer, pts: u64, unit: &[u8], key: bool) -> Result<()> {
         if unit.is_empty() || unit.len() > LIMIT {
             return Err("access unit size outside negotiated bounds".into());
+        }
+        if let Some(encoder) = &mut self.protection {
+            encoder.observe_path(peer.path_packets());
+            for group in encoder.encode(unit, pts, key)? {
+                let group = group?;
+                for index in 0..group.total() {
+                    let shard = group.wire(index).ok_or("incomplete parity group")?;
+                    peer.send_datagram(shard).await?;
+                }
+            }
+            return Ok(());
         }
         let n = unit.len().div_ceil(CHUNK);
         for (i, chunk) in unit.chunks(CHUNK).enumerate() {
@@ -121,8 +138,7 @@ mod tests {
                 player.send_reliable(&ack).await?;
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
             };
-            tokio::try_join!(configure(&mut host, mode), accept)?;
-            let mut tx = Sender::new()?;
+            let (mut tx, ()) = tokio::try_join!(configure(&mut host, mode), accept)?;
             let unit = [0x4a; 2504];
             tx.video(&mut host, 44, &unit, true).await?;
             let mut assembler = media::Assembly::default();
@@ -139,6 +155,48 @@ mod tests {
             tx.audio(&mut host, 55, &[0xfc, 0xff, 0xfe]).await?;
             let data = player.recv_datagram().await?;
             assert_eq!(Packet::parse(&data)?.payload(), [0xfc, 0xff, 0xfe]);
+            Ok(())
+        })
+        .await?
+    }
+
+    #[tokio::test]
+    async fn protected_stream_survives_missing_original() -> Result<()> {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let (mut host, mut player) = aether_transport::loopback_pair().await?;
+            let mode = VideoMode {
+                width: 1920,
+                height: 1080,
+                rate: 120,
+                codec: 1,
+            };
+            let accept = async {
+                let init = player.recv_reliable().await?;
+                assert_eq!(VideoMode::parse(Packet::parse(&init)?)?, mode);
+                let mut ack = [0; HEADER_LEN + 1];
+                PacketHeader::new(PacketType::Control, RELIABLE, 1, 0, 1)?.write(&mut ack)?[0] =
+                    READY_FEC;
+                player.send_reliable(&ack).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (mut tx, ()) = tokio::try_join!(configure(&mut host, mode), accept)?;
+            let unit = [0xab; 2504];
+            tx.video(&mut host, 200, &unit, true).await?;
+            let mut receiver = aether_transport::fec::VideoReceiver::default();
+            let mut out = [0; 2504];
+            let mut published = 0;
+            for _ in 0..4 {
+                let data = player.recv_datagram().await?;
+                if Packet::parse(&data)?.header().sequence == 1 {
+                    continue;
+                }
+                if let Some(frame) = receiver.push(&data, &mut out)? {
+                    assert_eq!((frame.size, frame.pts, frame.key), (unit.len(), 200, true));
+                    published += 1;
+                }
+            }
+            assert_eq!(published, 1);
+            assert_eq!(out, unit);
             Ok(())
         })
         .await?

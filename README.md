@@ -1,6 +1,6 @@
 # AetherDeck 0.1.0 · engineering build
 
-A Windows x64 game window streams over a private LAN to an ARM64 Android phone. The current path pairs one player with one window. It uses hardware H.264, process-tree Opus audio and touch input. It requires no account or public signaling service.
+A Windows x64 game window streams over a private LAN to an ARM64 Android phone. The current path pairs one player with one window. It uses hardware H.264 with adaptive Reed–Solomon loss recovery, process-tree Opus audio and touch input. It requires no account or public signaling service.
 
 **Use disposable test content on a private network.** The applications have been cross-built. Real Windows-to-phone operation, hardware timing, privacy and release signatures still need verification. The engineering bundle includes unsigned Windows binaries and an Android APK signed with a one-time test certificate. Keep the publisher-signed deployment separate.
 

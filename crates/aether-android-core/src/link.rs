@@ -6,7 +6,7 @@ use aether_crypto::{
     pairing::{QR_LEN, destination},
 };
 use aether_proto::{
-    media::{Assembly, LIMIT, READY, REFRESH, VideoMode},
+    media::{LIMIT, READY_FEC, REFRESH, VideoMode},
     *,
 };
 use aether_transport::{Peer, TransportError};
@@ -194,7 +194,7 @@ async fn control(peer: &mut Peer, op: u8, sequence: u32) -> Result<()> {
 }
 async fn stream(peer: &mut Peer, session: &Session, mode: VideoMode) -> Result<()> {
     let mut decoder = OpusDecoder::new()?;
-    let mut assembly = Assembly::default();
+    let mut assembly = aether_transport::fec::VideoReceiver::default();
     let mut unit = LockedBytes::new(LIMIT)?;
     let mut input = [0u8; MAX_TOUCH_PACKET];
     let mut audio = Sequence::default();
@@ -206,7 +206,7 @@ async fn stream(peer: &mut Peer, session: &Session, mode: VideoMode) -> Result<(
     let mut request = 1u32;
     let mut last_pts = None;
     let mut complete = true;
-    control(peer, READY, request).await?;
+    control(peer, READY_FEC, request).await?;
     loop {
         tokio::select! {
             _=tick.tick()=>{
@@ -237,17 +237,17 @@ async fn stream(peer: &mut Peer, session: &Session, mode: VideoMode) -> Result<(
                     PacketType::AudioOpus if audio.advance(h.sequence).is_ok()=>{
                         if let Err(e)=decoder.decode(session,h.timestamp_us,p.payload()) && !matches!(e,Error::Full){return Err(e.into())}
                     }
-                    PacketType::VideoSlice=>{
+                    PacketType::VideoSlice | PacketType::VideoFec=>{
                         if last_pts.is_none_or(|pts|h.timestamp_us>pts) {
                             if !complete && last_refresh.elapsed()>=Duration::from_millis(250){
                                 request=request.wrapping_add(1);control(peer,REFRESH,request).await?;last_refresh=Instant::now();
                             }
                             complete=false;last_pts=Some(h.timestamp_us);
                         }
-                        if let Some(len)=assembly.push(p,&mut unit)?{
-                            let meta=AetherVideoMeta{timestamp_us:h.timestamp_us,sequence:h.sequence,codec:mode.codec,
-                                flags:(h.flags&KEY_FRAME)|END_OF_FRAME,reserved:0};
-                            match session.submit_video(meta,&unit[..len]){
+                        if let Some(frame)=assembly.push(&buf,&mut unit)?{
+                            let meta=AetherVideoMeta{timestamp_us:frame.pts,sequence:frame.sequence,codec:mode.codec,
+                                flags:(if frame.key {KEY_FRAME} else {0})|END_OF_FRAME,reserved:0};
+                            match session.submit_video(meta,&unit[..frame.size]){
                                 Ok(())=>{frames+=1;complete=true;}
                                 Err(Error::Full)=>{}
                                 Err(e)=>return Err(e.into()),

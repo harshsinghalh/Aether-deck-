@@ -3,6 +3,10 @@ use crate::{END_OF_FRAME, Error, KEY_FRAME, Packet, PacketType, RELIABLE};
 pub const CHUNK: usize = 1000;
 pub const LIMIT: usize = 512 * 1024;
 pub const READY: u8 = 4;
+/// The optional v1 parity envelope holds an original's size plus its full header.
+pub const READY_FEC: u8 = 6;
+pub const PROTECTED_CHUNK: usize = 998;
+const _: () = assert!(LIMIT.div_ceil(PROTECTED_CHUNK) <= 9 * 64);
 pub const REFRESH: u8 = 5;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VideoMode {
@@ -56,6 +60,20 @@ pub struct Assembly {
 }
 impl Assembly {
     pub fn push(&mut self, p: Packet<'_>, out: &mut [u8]) -> Result<Option<usize>, Error> {
+        self.fragment::<CHUNK>(p, out)
+    }
+    pub fn push_protected(
+        &mut self,
+        p: Packet<'_>,
+        out: &mut [u8],
+    ) -> Result<Option<usize>, Error> {
+        self.fragment::<PROTECTED_CHUNK>(p, out)
+    }
+    fn fragment<const WIDTH: usize>(
+        &mut self,
+        p: Packet<'_>,
+        out: &mut [u8],
+    ) -> Result<Option<usize>, Error> {
         if p.kind() != PacketType::VideoSlice {
             return Err(Error::Channel);
         }
@@ -67,13 +85,13 @@ impl Assembly {
         let count = u16::from_le_bytes([*c, *d]) as usize;
         let key = h.flags & KEY_FRAME != 0;
         let last = index + 1 == count;
-        let start = index * CHUNK;
+        let start = index * WIDTH;
         let end = start + rest.len();
         if rest.is_empty()
             || index >= count
-            || count > LIMIT.div_ceil(CHUNK)
-            || rest.len() > CHUNK
-            || (!last && rest.len() != CHUNK)
+            || count > LIMIT.div_ceil(WIDTH)
+            || rest.len() > WIDTH
+            || (!last && rest.len() != WIDTH)
             || last != (h.flags & END_OF_FRAME != 0)
             || end > LIMIT
             || end > out.len()

@@ -6,10 +6,11 @@
 
 | Check | Evidence | Boundary |
 |---|---|---|
-| Rust contracts | 75 default workspace tests and 76 with all features. Formatting, workspace checks and strict Clippy passed. | The suites overlap. The first 20 Phase 1 tests are included. |
-| Protocol and dependencies | 8,192 property cases per configured proptest plus 25,600 individual byte substitutions. Syntax audit covered 63 Rust files and 560 functions. Cargo audit scanned 258 packages against 1,662 advisories with no reported findings. | This scan cannot prove absence of logic or security flaws. |
+| Rust contracts | 78 default workspace tests and 79 with all features. Formatting, workspace checks and strict Clippy passed. | The suites overlap. The first 20 Phase 1 tests are included. |
+| Protocol and dependencies | 8,192 property cases per configured proptest plus 25,600 individual byte substitutions. Syntax audit covered 64 Rust files and 570 functions. Cargo audit scanned 258 packages against 1,662 advisories with no reported findings. | This scan cannot prove absence of logic or security flaws. |
 | Encrypted local transfer | 1920 × 1080 H.264, 120 frames at 120 Hz. 926 authenticated video datagrams, 885,633 bytes matched. All 120 ten-contact batches arrived, including two reliable edges. No contacts remained down. | Synthetic content created only by the test harness. FFmpeg encoding and decoding, physical input and scanout are outside the transfer timer. |
 | Timing variance | The repeat transfer took 992.69 ms with zero missed deadlines. Earlier runs missed 10 and 15 deadlines. | Scheduling under load still needs investigation. No physical latency percentile can be inferred. |
+| Protected player path | The Android core reconstructed three real H.264 access units from reversed groups and reversed shards with the first original missing in every group. A second encrypted test dropped a packet from the host sender. Additional tests restored frames up to 524,288 bytes, ignored duplicates and rejected late groups. | Linux executed the Rust player through its native queue interface. Final hardware decoding still needs a phone. |
 | Parity and port migration | At 5% configured random loss, 105 of 1,856 datagrams dropped. 87 original shards repaired, 64 of 64 blocks recovered. Rebinding on loopback took 0.28 ms including an authenticated round trip. | Separate transport exercise. Changing ports on the same machine cannot prove a physical network handoff. |
 | File activity | The Linux observer saw 5,632 calls including 1,000 writes and raised zero findings under its descriptor rules. | Windows, phone, driver and swap behavior remain unmeasured. |
 | Handheld | Android 29 minimum, target 35, arm64-v8a. Native symbols, 16 KiB alignment, QR round trip, 15 HUD layouts, gesture routing, cancellation, binding and spring tiers checked. | APK signature scheme v3 with a disposable test identity. No production key was used. |
@@ -21,7 +22,7 @@ See the bundle's Verification folder for the compiler reports, repeat-run logs, 
 
 ## Remaining implementation
 
-* The direct path pairs one handheld over LAN. Connect adaptive parity and physical Wi-Fi Direct and USB failover to this path, then test disconnects and loss. The separate parity exercise alone does not establish smooth playback.
+* The direct path pairs one handheld over LAN. The Android client selects adaptive Reed–Solomon video protection. Integrate physical Wi-Fi Direct and USB failover, then test disconnects and sustained loss. Byte recovery in a local test does not establish smooth playback.
 * The Windows picker supports a running window and foreground touch. Guest injection needs an explicitly selected, shell-authorized emulator. Complete virtual display routing, power recovery integration, gamepad and gyro mapping, tray behavior and the WinUI/DirectComposition renderer.
 * The Kotlin app uses JNI for session control and media. The UniFFI definitions freeze the control contract. Finish the generated control bindings, hardware identity enrollment and per-action biometric approval before enabling privileged features.
 * The viewer and fan-out modules require a trusted HTTPS viewer origin, approved connection-bound grants and explicit revocation. Keep public access disabled until the live host is wired and audited.

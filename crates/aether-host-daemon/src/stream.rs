@@ -1,6 +1,6 @@
 use aether_capture_win::{Capabilities, Capture, Mode, Source, qpc_us};
 use aether_crypto::LockedBytes;
-use aether_host_daemon::{Result, Sender, configure, display_code};
+use aether_host_daemon::{Result, configure, display_code};
 use aether_input_win::{ForegroundWindow, Guest, InputError};
 use aether_proto::{
     Event, Packet, PacketType, Role, SessionState,
@@ -226,7 +226,7 @@ pub async fn run(args: &[String]) -> Result<()> {
     } else {
         ForegroundWindow::connect(id, pid)?
     };
-    timeout(Duration::from_secs(15), configure(&mut peer, mode)).await??;
+    let mut sender = timeout(Duration::from_secs(15), configure(&mut peer, mode)).await??;
     let mut state = SessionState::default();
     for event in [Event::Begin, Event::KeysConfirmed, Event::Start] {
         state.transition(event)?;
@@ -234,7 +234,6 @@ pub async fn run(args: &[String]) -> Result<()> {
     let (tx, mut rx) = mpsc::channel(16);
     let (refresh, requests) = mpsc::channel(1);
     let mut worker = tokio::task::spawn_blocking(move || produce(id, pid, settings, tx, requests));
-    let mut sender = Sender::new()?;
     let stop = tokio::signal::ctrl_c();
     tokio::pin!(stop);
     loop {

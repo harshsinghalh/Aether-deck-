@@ -73,3 +73,81 @@ async fn repair_loss_on_quic() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn protected_frame_boundaries_loss_and_reorder() -> Test {
+    use aether_proto::media::{LIMIT, PROTECTED_CHUNK};
+    use aether_transport::fec::{MAX_ORIGINALS, VideoEncoder, VideoReceiver};
+    let mut encoder = VideoEncoder::new()?;
+    let mut receiver = VideoReceiver::default();
+    let input = (0..LIMIT)
+        .map(|i| (i.wrapping_mul(139) ^ (i >> 6)) as u8)
+        .collect::<Vec<_>>();
+    let mut out = vec![0u8; LIMIT];
+    let group = PROTECTED_CHUNK * MAX_ORIGINALS;
+    assert!(encoder.encode(&[], 0, true).is_err());
+    assert!(encoder.encode(&vec![0; LIMIT + 1], 0, true).is_err());
+    for (i, size) in [1, 998, 999, group, group + 1, LIMIT]
+        .into_iter()
+        .enumerate()
+    {
+        let pts = (i as u64 + 1) * 8333;
+        let key = i % 2 == 0;
+        let mut reports = 0;
+        out.fill(0);
+        encoder.observe_path(((i as u64 + 1) * 1000, (i as u64 + 1) * 50));
+        for block in encoder.encode(&input[..size], pts, key)?.rev() {
+            let block = block?;
+            let parity = block.total() - block.original_count();
+            assert!(parity >= 3);
+            // Drop exactly R of K + R shards. Feed each survivor twice.
+            for j in (parity..block.total()).rev() {
+                let shard = block.wire(j).ok_or("shard missing")?;
+                if let Some(decoded) = receiver.push(shard, &mut out)? {
+                    assert_eq!((decoded.size, decoded.pts, decoded.key), (size, pts, key));
+                    reports += 1;
+                }
+                assert!(receiver.push(shard, &mut out)?.is_none());
+            }
+        }
+        assert_eq!(reports, 1);
+        assert_eq!(out[..size], input[..size]);
+    }
+    Ok(())
+}
+
+#[test]
+fn expired_incomplete_block_never_replaces_new_frame() -> Test {
+    use aether_transport::fec::{VideoEncoder, VideoReceiver};
+    let mut tx = VideoEncoder::new()?;
+    let mut rx = VideoReceiver::default();
+    let mut out = [0; 4096];
+    tx.observe_path((1000, 100));
+    let old = tx
+        .encode(&[1; 4000], 10, false)?
+        .next()
+        .ok_or("missing group")??;
+    assert!(
+        rx.push(old.wire(0).ok_or("missing first")?, &mut out)?
+            .is_none()
+    );
+    tx.observe_path((0, 0));
+    let new = tx
+        .encode(&[2; 998], 11, true)?
+        .next()
+        .ok_or("missing group")??;
+    assert_eq!(new.total(), 2);
+    let frame = rx
+        .push(new.wire(1).ok_or("missing parity")?, &mut out)?
+        .ok_or("incomplete")?;
+    assert_eq!(frame.pts, 11);
+    for j in 1..old.total() {
+        assert!(
+            rx.push(old.wire(j).ok_or("missing old shard")?, &mut out)?
+                .is_none()
+        );
+    }
+    assert_eq!(out[..998], [2; 998]);
+    assert!(rx.push(&[0; 4], &mut out).is_err());
+    Ok(())
+}

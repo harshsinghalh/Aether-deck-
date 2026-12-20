@@ -2,8 +2,8 @@
 //! Requires FFmpeg with libx264 and the system libopus runtime.
 use super::*;
 use crate::{aether_poll_video_nal, aether_pull_audio_pcm, session};
-use aether_proto::media::CHUNK;
 use aether_transport::Host;
+use aether_transport::fec::VideoEncoder;
 use std::{
     io::Read,
     process::{Command, Stdio},
@@ -134,35 +134,26 @@ async fn approve(listener: Host) -> Result<Peer> {
     let msg = host.recv_reliable().await?;
     let ready = Packet::parse(&msg)?;
     assert_eq!(ready.kind(), PacketType::Control);
-    assert_eq!(ready.payload(), &[READY]);
+    assert_eq!(ready.payload(), &[READY_FEC]);
     assert_eq!(field(0), 5);
     Ok(host)
 }
 
 async fn transfer(host: &mut Peer, source: &[u8], offsets: [usize; 4]) -> Result<()> {
-    let mut packet = LockedBytes::new(MAX_PACKET)?;
+    let mut encoder = VideoEncoder::new()?;
     let mut received = LockedBytes::new(LIMIT)?;
-    let mut seq = 0;
     for (i, bounds) in offsets.windows(2).enumerate() {
         let unit = &source[bounds[0]..bounds[1]];
-        let count = unit.len().div_ceil(CHUNK);
-        assert!(count >= 2);
         let pts = 1_000_000 + i as u64 * 1_000_000 / u64::from(VIDEO.rate);
         let key = if i == 0 { KEY_FRAME } else { 0 };
-        // Deliver the last fragment first. Assembly must wait for all fragments
-        // and set END_OF_FRAME even when the final arrival was the first slice.
-        for index in (0..count).rev() {
-            let start = index * CHUNK;
-            let src = &unit[start..unit.len().min(start + CHUNK)];
-            let flags = key | if index + 1 == count { END_OF_FRAME } else { 0 };
-            let body = PacketHeader::new(PacketType::VideoSlice, flags, seq, pts, src.len() + 4)?
-                .write(&mut packet)?;
-            body[..2].copy_from_slice(&(index as u16).to_le_bytes());
-            body[2..4].copy_from_slice(&(count as u16).to_le_bytes());
-            body[4..].copy_from_slice(src);
-            host.send_datagram(&packet[..HEADER_LEN + 4 + src.len()])
-                .await?;
-            seq += 1;
+        // Reverse groups and shards, omitting the first original in every
+        // group. The real player must reconstruct each byte before publication.
+        for group in encoder.encode(unit, pts, i == 0)?.rev() {
+            let group = group?;
+            for index in (1..group.total()).rev() {
+                host.send_datagram(group.wire(index).ok_or("missing test shard")?)
+                    .await?;
+            }
         }
         let mut meta = AetherVideoMeta {
             timestamp_us: 0,
