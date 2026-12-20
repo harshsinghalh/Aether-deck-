@@ -10,6 +10,9 @@ on:
         description: SHA256 of signed APK
         default: 5f1c4748509b28cb9d24cfe6b487df21359f67e177c94738450804c0632e3142
         required: true
+      exe_sha256:
+        description: SHA256 of Windows installer, omit to run only Android
+        required: false
 permissions:
   contents: read
 jobs:
@@ -45,3 +48,23 @@ jobs:
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
           adb shell input keyevent 82
           bash tools/qa/android-stress.sh app.apk 35
+  windows:
+    if: inputs.exe_sha256 != ''
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Download and verify installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.exe_sha256 }}
+        run: |
+          if ($env:VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid tag' }
+          gh release download $env:VERSION -p 'AetherDeck-Setup-x64.exe' -p 'Windows-payload.sha256'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-FileHash ./AetherDeck-Setup-x64.exe).Hash -ne $env:DIGEST) { throw 'Digest mismatch' }
+      - name: Stress per-user setup, UI, host startup and clean exit
+        run: ./tools/qa/windows-stress.ps1 -Setup ./AetherDeck-Setup-x64.exe

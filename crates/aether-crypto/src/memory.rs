@@ -19,6 +19,40 @@ unsafe impl Send for Mapping {}
 // SAFETY: Shared access only lends immutable bytes.
 unsafe impl Sync for Mapping {}
 
+// VirtualLock consumes the process minimum working set, including one
+// entire page for each isolated small allocation. Raise it only after a
+// quota failure. Never raise a hard maximum or use unlocked memory.
+#[cfg(windows)]
+fn provision_stream_quota() -> io::Result<()> {
+    use windows_sys::Win32::System::{Memory::*, Threading::GetCurrentProcess};
+    const STREAM_MIN: usize = 8 * 1024 * 1024;
+    static UPDATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = UPDATE
+        .lock()
+        .map_err(|_| io::Error::other("quota update interrupted"))?;
+    let (mut low, mut high, mut flags) = (0, 0, 0);
+    // SAFETY: The pseudo-handle refers to this process only. All output
+    // pointers refer to stack variables valid throughout the call.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: See above. The API retains none of the output pointers.
+    if unsafe { GetProcessWorkingSetSizeEx(process, &mut low, &mut high, &mut flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if low >= STREAM_MIN || (flags & QUOTA_LIMITS_HARDWS_MAX_ENABLE != 0 && high < STREAM_MIN) {
+        return Ok(());
+    }
+    let upper = if flags & QUOTA_LIMITS_HARDWS_MAX_ENABLE != 0 {
+        high
+    } else {
+        high.max(2 * STREAM_MIN)
+    };
+    // SAFETY: Update only this process, preserving its existing hard limits.
+    if unsafe { SetProcessWorkingSetSizeEx(process, STREAM_MIN, upper, flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 impl Mapping {
     #[cfg(unix)]
     fn allocate(len: usize) -> io::Result<Self> {
@@ -70,7 +104,17 @@ impl Mapping {
         let mapping = Self { ptr, len };
         // SAFETY: VirtualAlloc committed this entire range as readable/writable.
         if unsafe { VirtualLock(p, len) } == 0 {
-            return Err(io::Error::last_os_error());
+            let error = io::Error::last_os_error();
+            if error.raw_os_error()
+                != Some(windows_sys::Win32::Foundation::ERROR_WORKING_SET_QUOTA as i32)
+            {
+                return Err(error);
+            }
+            provision_stream_quota()?;
+            // SAFETY: The mapping still owns the same committed range.
+            if unsafe { VirtualLock(p, len) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
         Ok(mapping)
     }
@@ -258,6 +302,26 @@ mod tests {
         ring.storage.fill(17);
         ring.clear();
         assert!(ring.storage.iter().all(|b| *b == 0));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_locks_isolated_queues_and_reuses_quota() -> io::Result<()> {
+        for _ in 0..64 {
+            let mut buffers = (0..128)
+                .map(|_| LockedBytes::new(128))
+                .collect::<io::Result<Vec<_>>>()?;
+            for (i, bytes) in buffers.iter_mut().enumerate() {
+                assert!(bytes.iter().all(|b| *b == 0));
+                bytes.fill(i as u8);
+            }
+            let frame = LockedBytes::new(2 * 1024 * 1024)?;
+            assert_eq!(frame[0], 0);
+            for (i, bytes) in buffers.iter().enumerate() {
+                assert!(bytes.iter().all(|b| *b == i as u8));
+            }
+        }
         Ok(())
     }
 
